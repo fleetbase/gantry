@@ -51,7 +51,7 @@ func Fixtures() map[string][]events.Event {
 
 	rollback := runEvents("upgrade-sim", upgrade.Forward[:6], migrate, "")
 	rollback = rollback[:len(rollback)-1] // the run hasn't ended: it goes back
-	rollback = append(rollback, runEvents("upgrade-sim", upgrade.Back, nil, "Went back to v0.7.76. Nothing was lost.")[1:]...)
+	rollback = append(rollback, runEvents("upgrade-sim", upgrade.Back, nil, "Went back to v0.7.76. Your data is as it was before the upgrade.")[1:]...)
 	rollback[len(rollback)-1].Data = map[string]any{"status": string(upgrade.RolledBack)}
 
 	attention := runEvents("upgrade-sim", upgrade.Forward[:6], migrate, "")

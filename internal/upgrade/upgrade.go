@@ -473,7 +473,12 @@ func (u *Upgrader) rollback(ctx context.Context, j *journal.Journal) error {
 	if err := j.Save(); err != nil {
 		return err
 	}
-	u.Events.Emit(events.Event{Kind: events.RunDone, Message: "Went back to " + from + ". Nothing was lost.", Data: map[string]any{"status": string(RolledBack)}})
+	message := "Went back to " + from + ". Your data is as it was before the upgrade."
+	if j.Kind == "rollback" {
+		// Asked for by hand, some time after the upgrade, so it undoes what's changed since.
+		message = "Went back to " + from + ". Anything changed since the upgrade is gone."
+	}
+	u.Events.Emit(events.Event{Kind: events.RunDone, Message: message, Data: map[string]any{"status": string(RolledBack)}})
 	return nil
 }
 
