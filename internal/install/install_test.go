@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/fleetbase/gantry/internal/config"
 	"github.com/fleetbase/gantry/internal/events"
@@ -30,7 +31,9 @@ func (f *fakeRunner) Run(_ context.Context, c sys.Cmd) (sys.Result, error) {
 		}
 	}
 	if strings.Contains(s, " ps ") {
-		return sys.Result{Stdout: `{"Service":"application","State":"running","Health":"healthy"}`}, nil
+		return sys.Result{Stdout: `{"Service":"database","State":"running","Health":"healthy"}
+{"Service":"cache","State":"running","Health":"healthy"}
+{"Service":"application","State":"running","Health":"healthy"}`}, nil
 	}
 	return sys.Result{Stdout: "ok"}, nil
 }
@@ -56,6 +59,7 @@ func setup(t *testing.T, r *fakeRunner) (*Installer, *[]events.Event) {
 		StackFS: fstest.MapFS{"compose.yml": {Data: []byte("services: {}\n")}},
 	}, r, s)
 	in.Verify = func(context.Context, config.Config, string) error { return nil }
+	in.Stack.ReadyEvery = time.Millisecond
 	return in, &seen
 }
 
@@ -186,5 +190,21 @@ func TestSecretsStayOutOfEvents(t *testing.T) {
 		if strings.Contains(string(cfg), v) {
 			t.Fatal("secret in config.yml")
 		}
+	}
+}
+
+func TestAServiceThatNeverComesUpFailsWithItsName(t *testing.T) {
+	r := &fakeRunner{}
+	in, _ := setup(t, r)
+	r.fail = func(s string) error {
+		if strings.Contains(s, " ps ") {
+			return errors.New("docker isn't answering")
+		}
+		return nil
+	}
+	in.Stack.ReadyTimeout = 5 * time.Millisecond
+	err := in.Execute(context.Background())
+	if failure.CodeOf(err) != failure.StartFailed {
+		t.Fatal(err)
 	}
 }
