@@ -552,7 +552,12 @@ func cmdSimulate(ctx context.Context, c common, args []string) error {
 	}
 	defer os.RemoveAll(home)
 	hc := &http.Client{Timeout: 60 * time.Second}
-	id, err := agent.Enroll(ctx, home, *gateway, *token, "c2ltdWxhdGVkLXNlYWwta2V5", "203.0.113.24", "simulated", hc)
+	// A real key, so the browser can really seal to it.
+	seal, err := (&stack.Stack{Home: home}).SealPublicKey()
+	if err != nil {
+		return err
+	}
+	id, err := agent.Enroll(ctx, home, *gateway, *token, seal, "203.0.113.24", "simulated", hc)
 	if err != nil {
 		return err
 	}

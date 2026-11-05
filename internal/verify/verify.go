@@ -352,7 +352,7 @@ func (v *Verifier) maintenance(ctx context.Context) error {
 	if err1 != nil || err2 != nil {
 		return fail("maintenance page", firstErr(err1, err2))
 	}
-	if consoleCode != 503 || apiCode != 503 || !strings.Contains(page, "being updated") {
+	if consoleCode != 503 || apiCode != 503 || !strings.Contains(page, "closed for maintenance") {
 		return fail(fmt.Sprintf("maintenance closes the site (console %d, API %d)", consoleCode, apiCode), nil)
 	}
 	return v.retry(ctx, 6, "Maintenance page opens and closes", func() error {
