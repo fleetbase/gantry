@@ -31,7 +31,7 @@ import (
 )
 
 // MySQLImage matches the bundled database, for a customer's own database too.
-const MySQLImage = "mysql:8.4-oracle"
+const MySQLImage = "mysql:8.4-oracle@sha256:a81d043930e51745522bd5c430961cf8286f0a23f0a9a2a6e0108f7ea71b0902"
 
 // File is one file in a backup.
 type File struct {
@@ -61,6 +61,10 @@ func (m Meta) Size() int64 {
 	}
 	return n
 }
+
+// validID is what Run names backups. An ID also names a folder that gets deleted, and a bucket's metadata comes from
+// whoever can write to that bucket, so nothing else is ever used as one.
+var validID = regexp.MustCompile(`^[0-9]{8}-[0-9]{6}$`)
 
 // Manager makes and restores backups on one server.
 type Manager struct {
@@ -369,7 +373,7 @@ func (m *Manager) List(ctx context.Context) ([]Meta, error) {
 			continue
 		}
 		var meta Meta
-		if json.Unmarshal(b, &meta) == nil {
+		if json.Unmarshal(b, &meta) == nil && validID.MatchString(meta.ID) && meta.ID == e.Name() {
 			seen[meta.ID] = meta
 		}
 	}
@@ -395,7 +399,7 @@ func (m *Manager) List(ctx context.Context) ([]Meta, error) {
 				return nil, err
 			}
 			var meta Meta
-			if json.Unmarshal(b, &meta) == nil {
+			if json.Unmarshal(b, &meta) == nil && validID.MatchString(meta.ID) && meta.ID == filepath.Base(filepath.Dir(obj.Key)) {
 				seen[meta.ID] = meta
 			}
 		}
@@ -417,7 +421,7 @@ func (m *Manager) Prune(ctx context.Context) error {
 	}
 	cutoff := m.now().Add(-time.Duration(m.Config.Backups.KeepDays) * 24 * time.Hour)
 	for i, meta := range all {
-		if i == 0 || !meta.Created.Before(cutoff) {
+		if i == 0 || !meta.Created.Before(cutoff) || !validID.MatchString(meta.ID) {
 			continue
 		}
 		if err := os.RemoveAll(filepath.Join(m.localDir(), meta.ID)); err != nil {
@@ -430,7 +434,9 @@ func (m *Manager) Prune(ctx context.Context) error {
 			}
 			names := []string{"meta.json"}
 			for _, f := range meta.Files {
-				names = append(names, f.Name)
+				if filepath.Base(f.Name) == f.Name {
+					names = append(names, f.Name)
+				}
 			}
 			for _, name := range names {
 				if err := c.RemoveObject(ctx, bucket, "fleetbase-backups/"+meta.ID+"/"+name, minio.RemoveObjectOptions{}); err != nil {
@@ -445,7 +451,7 @@ func (m *Manager) Prune(ctx context.Context) error {
 // Fetch makes sure a backup is on this server and returns its folder and metadata. Every checksum is
 // checked, so nothing gets restored from a damaged copy.
 func (m *Manager) Fetch(ctx context.Context, id string) (string, Meta, error) {
-	if !regexp.MustCompile(`^[0-9]{8}-[0-9]{6}$`).MatchString(id) {
+	if !validID.MatchString(id) {
 		return "", Meta{}, failure.New(failure.RestoreFailed, "that isn't a backup ID")
 	}
 	dir := filepath.Join(m.localDir(), id)

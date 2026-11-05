@@ -30,5 +30,7 @@ jobs:
           TAG: ${{ github.ref_name }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          go run ./cmd/gantry-sign dist/gantry_linux_amd64 > gantry_linux_amd64.sig
-          gh release upload "$TAG" gantry_linux_amd64.sig
+          VERSION="${TAG#v}"
+          go run ./cmd/gantry-sign engine dist/gantry_linux_amd64 "$VERSION" linux_amd64 > gantry_linux_amd64.sig
+          printf '%s' "$VERSION" > gantry_linux_amd64.version
+          gh release upload "$TAG" gantry_linux_amd64.sig gantry_linux_amd64.version

@@ -46,7 +46,7 @@ const usage = `gantry installs, upgrades and looks after Fleetbase on this serve
   gantry restore ID --confirm ADDRESS
   gantry support [--preview]         write a support bundle with secrets removed
   gantry agent enroll|run|disconnect|rotate|simulate
-  gantry automation on|off           allow or refuse upgrades from the hosted app
+  gantry automation on|off           allow or refuse changes from the hosted app
   gantry setup-link                  print the link for creating the first account
   gantry self-update                 replace this program with the latest signed release
   gantry version
@@ -433,7 +433,7 @@ func cmdAutomation(args []string) error {
 	if err := c.engine().SetAutomation(args[0] == "on"); err != nil {
 		return err
 	}
-	fmt.Println("Upgrades from the hosted app are now", args[0])
+	fmt.Println("Changes from the hosted app are now", args[0])
 	return nil
 }
 

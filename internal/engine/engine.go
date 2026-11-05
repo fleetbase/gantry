@@ -165,10 +165,11 @@ func (e *Engine) Upgrade(ctx context.Context, src upgrade.Source, acks []string)
 // switch is on the server, so the hosted app can't change it.
 func (e *Engine) AutomaticUpgrade(c config.Config, src upgrade.Source) error {
 	if !c.Agent.Automation {
-		return failure.New(failure.AutomationOff, "automatic upgrades are turned off on this server").WithFix("Run: gantry automation on")
+		return failure.New(failure.AutomationOff, "changes from the hosted app are turned off on this server").WithFix("Run: gantry automation on")
 	}
-	if src.Manifest == nil || src.Manifest.Risk != manifest.RiskSafe {
-		return failure.New(failure.ActionRefused, "only a release marked safe can upgrade automatically")
+	// A review release only gets here after staff cleared it, for an install on the third policy. Action never does.
+	if src.Manifest == nil || src.Manifest.Risk == manifest.RiskAction {
+		return failure.New(failure.ActionRefused, "a release that needs action can't upgrade automatically")
 	}
 	return nil
 }
@@ -299,6 +300,8 @@ func (e *Engine) ApplyConfig(ctx context.Context, c config.Config, sealed string
 	// The server decides this one, not whoever is sending settings.
 	if old, err := config.Load(e.Home); err == nil {
 		c.Agent = old.Agent
+	} else {
+		c.Agent = config.Agent{Automation: true}
 	}
 	if err := config.Save(e.Home, c); err != nil {
 		return err
@@ -322,5 +325,5 @@ func (e *Engine) SelfUpdate(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return selfupdate.Update(ctx, e.Client, "", manifest.Keys(), exe)
+	return selfupdate.Update(ctx, e.Client, "", manifest.Keys(), exe, Version)
 }

@@ -185,3 +185,27 @@ func TestFilterDatabases(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestListIgnoresABackupNamedLikeAPath(t *testing.T) {
+	m := manager(t, &fakeDB{dumps: map[string]string{"fleetbase": "d"}})
+	victim := filepath.Join(m.Stack.Home, "data", "storage", "keep.txt")
+	os.WriteFile(victim, []byte("keep"), 0o644)
+	dir := filepath.Join(m.localDir(), "20200101-000000")
+	os.MkdirAll(dir, 0o700)
+	os.WriteFile(filepath.Join(dir, "meta.json"), []byte(`{"id":"../data/storage","created":"2000-01-01T00:00:00Z"}`), 0o600)
+	if _, err := m.Run(context.Background(), "v1.0.0", "manual"); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Prune(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(victim); err != nil {
+		t.Fatal("a backup's metadata deleted a folder outside backups:", err)
+	}
+	all, _ := m.List(context.Background())
+	for _, b := range all {
+		if !validID.MatchString(b.ID) {
+			t.Fatalf("listed %q", b.ID)
+		}
+	}
+}

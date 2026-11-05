@@ -72,6 +72,9 @@ func Run(ctx context.Context, o Options) error {
 			// or the poll loop noticing a new command.
 			go func(cmd Command) {
 				result, err := h.Handle(ctx, cmd)
+				if errors.Is(err, ErrDuplicate) {
+					return
+				}
 				o.Spool.Emit(eventWithTime(Result(cmd.ID, result, err)))
 			}(cmd)
 		}

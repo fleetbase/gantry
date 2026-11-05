@@ -22,7 +22,8 @@ Read [install.sh](install.sh) first if you'd rather. It installs one program and
 | `gantry restore ID --confirm ADDRESS` | Restores a backup on this server |
 | `gantry install --from-backup DIR` | Restores on a new server, with your old `secrets/` folder in place |
 | `gantry support [--preview]` | Writes a support bundle with secrets removed. `--preview` shows you what's in it |
-| `gantry automation on\|off` | Allows or refuses upgrades from the hosted app. Only this server can change this |
+| `gantry automation on\|off` | Allows or refuses changes from the hosted app: settings, upgrades, rollbacks, restores and sending a bundle. Only this server can change this |
+| `gantry setup-link` | Prints the link for creating the first account |
 | `gantry agent enroll\|run\|disconnect\|rotate` | Connects to the hosted app, or stops |
 
 Add `--json` for the same events the agent sends.

@@ -99,13 +99,10 @@ func TestRollbackAndRestoreNeedTheTypedConfirmation(t *testing.T) {
 	}
 }
 
-func TestApplyConfigCantTurnAutomationBackOn(t *testing.T) {
+func TestApplyConfigCantChangeTheAutomationSwitch(t *testing.T) {
 	h := handler(t)
-	if err := h.Engine.SetAutomation(false); err != nil {
-		t.Fatal(err)
-	}
 	c := config.Defaults("fleet.example.com")
-	c.Agent.Automation = true
+	c.Agent.Automation = false
 	raw, _ := json.Marshal(map[string]any{"config": yamlShapedConfig(c)})
 	if _, err := h.Handle(context.Background(), Command{ID: "1", Action: "config.apply", Params: raw}); err != nil {
 		t.Fatal(err)
@@ -114,8 +111,8 @@ func TestApplyConfigCantTurnAutomationBackOn(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Agent.Automation {
-		t.Fatal("the hosted app turned automation back on")
+	if !got.Agent.Automation {
+		t.Fatal("the hosted app changed the server's own switch")
 	}
 }
 
@@ -129,7 +126,7 @@ func TestARepeatedCommandIDDoesNothing(t *testing.T) {
 	if _, err := h.Handle(context.Background(), cmd); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := h.Handle(context.Background(), cmd); err != nil {
+	if _, err := h.Handle(context.Background(), cmd); !errors.Is(err, ErrDuplicate) {
 		t.Fatal(err)
 	}
 	if stops != 1 {
@@ -297,5 +294,46 @@ func TestEnrollPollFlushRotate(t *testing.T) {
 func TestEnrollRefusesPlainHTTP(t *testing.T) {
 	if _, err := Enroll(context.Background(), t.TempDir(), "http://gateway.example.com", "t", "s", "", "1", http.DefaultClient); err == nil {
 		t.Fatal("sent a token over plain HTTP")
+	}
+}
+
+func TestAutomationOffRefusesEveryChangeFromTheHostedApp(t *testing.T) {
+	h := handler(t)
+	if err := h.Engine.SetAutomation(false); err != nil {
+		t.Fatal(err)
+	}
+	for action := range changesThisServer {
+		_, err := h.Handle(context.Background(), Command{ID: action, Action: action, Params: json.RawMessage(`{"confirmation":"fleet.example.com","config":{}}`)})
+		if failure.CodeOf(err) != failure.AutomationOff {
+			t.Fatalf("%s: %v", action, err)
+		}
+	}
+}
+
+// What the hosted app sends for a web install: packages/contracts' defaultConfig, as JSON.
+const hostedConfig = `{"schema":1,"domain":{"console":"fleet.example.com","api":"api.fleet.example.com","tls":"auto"},"database":{"mode":"bundled"},"storage":{"mode":"local"},"email":{"mode":"none"},"maps":{"mode":"public"},"backups":{"every":"24h","at":"02:00","keep_days":14,"mode":"local"},"telemetry":{"enabled":false}}`
+
+func TestAWebInstallsConfigIsValidAndAllowsUpgrades(t *testing.T) {
+	var c config.Config
+	if err := json.Unmarshal([]byte(hostedConfig), &c); err != nil {
+		t.Fatal(err)
+	}
+	home := t.TempDir()
+	c.Agent = config.Agent{Automation: true}
+	if err := config.Save(home, c); err != nil {
+		t.Fatalf("the engine refuses what the hosted app sends: %v", err)
+	}
+	got, err := config.Load(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Agent.Automation || got.Domain.HTTPSPort != 443 {
+		t.Fatalf("%+v", got)
+	}
+}
+
+func TestEnrollRefusesAHostThatOnlyLooksLocal(t *testing.T) {
+	if _, err := Enroll(context.Background(), t.TempDir(), "http://localhost.evil.example", "t", "s", "", "1", http.DefaultClient); err == nil {
+		t.Fatal("sent a token over plain HTTP to another host")
 	}
 }

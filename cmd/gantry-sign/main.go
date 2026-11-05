@@ -2,7 +2,7 @@
 // and signs nothing unless handed the private key in GANTRY_SIGNING_KEY.
 //
 //	gantry-sign keygen                 print a new key pair, in hex
-//	gantry-sign FILE                   print FILE's signature, in base64
+//	gantry-sign engine FILE VERSION PLATFORM  print a release's signature, in base64
 //	gantry-sign verify FILE SIG HEXKEY check a signature
 package main
 
@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/fleetbase/gantry/internal/manifest"
+	"github.com/fleetbase/gantry/internal/selfupdate"
 )
 
 func main() {
@@ -26,7 +27,7 @@ func main() {
 
 func run(args []string) error {
 	if len(args) == 0 {
-		return fmt.Errorf("usage: gantry-sign keygen | FILE | verify FILE SIG HEXKEY")
+		return fmt.Errorf("usage: gantry-sign keygen | engine FILE VERSION PLATFORM | verify FILE SIG HEXKEY")
 	}
 	switch args[0] {
 	case "keygen":
@@ -58,14 +59,17 @@ func run(args []string) error {
 		fmt.Println("good signature")
 		return nil
 	}
+	if args[0] != "engine" || len(args) != 4 {
+		return fmt.Errorf("usage: gantry-sign keygen | engine FILE VERSION PLATFORM | verify FILE SIG HEXKEY")
+	}
 	raw, err := hex.DecodeString(strings.TrimSpace(os.Getenv("GANTRY_SIGNING_KEY")))
 	if err != nil || len(raw) != ed25519.PrivateKeySize {
 		return fmt.Errorf("GANTRY_SIGNING_KEY must hold a private key in hex")
 	}
-	data, err := os.ReadFile(args[0])
+	data, err := os.ReadFile(args[1])
 	if err != nil {
 		return err
 	}
-	fmt.Println(string(manifest.Sign(data, ed25519.PrivateKey(raw))))
+	fmt.Println(string(manifest.Sign(selfupdate.Statement(args[2], args[3], data), ed25519.PrivateKey(raw))))
 	return nil
 }

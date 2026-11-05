@@ -35,25 +35,46 @@ type Handler struct {
 	Home   string
 	Stop   func() // called when the agent should exit, after disconnecting
 
-	mu   sync.Mutex
-	seen map[string]bool
+	mu     sync.Mutex
+	seenMu sync.Mutex
+	seen   map[string]bool
 }
+
+// changesThisServer are the actions gantry automation off refuses. Anything that changes data, settings or versions
+// needs the customer's say on the server itself. Reading, testing and disconnecting still work, as does finishing the
+// install they started from the web app.
+var changesThisServer = map[string]bool{
+	"config.apply": true, "upgrade.start": true, "upgrade.rollback": true,
+	"restore.start": true, "support.send": true, "engine.update": true,
+}
+
+// ErrDuplicate means this command already ran, or is running.
+var ErrDuplicate = errors.New("already handled")
 
 // ErrUnknownAction means a command isn't on the list.
 var ErrUnknownAction = errors.New("that action isn't on the list")
 
-// Handle runs one command and returns its result. A command ID seen before does nothing, so a retry
-// from the gateway can't run an upgrade twice.
+// Handle runs one command and returns its result. A command ID seen before does nothing, so a retry from the gateway
+// can't run an upgrade twice. Work runs one command at a time.
 func (h *Handler) Handle(ctx context.Context, cmd Command) (any, error) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
+	h.seenMu.Lock()
 	if h.seen == nil {
 		h.seen = map[string]bool{}
 	}
 	if h.seen[cmd.ID] {
-		return map[string]any{"duplicate": true}, nil
+		h.seenMu.Unlock()
+		return nil, ErrDuplicate
 	}
 	h.seen[cmd.ID] = true
+	h.seenMu.Unlock()
+
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if changesThisServer[cmd.Action] {
+		if c, err := config.Load(h.Home); err == nil && !c.Agent.Automation {
+			return nil, failure.New(failure.AutomationOff, "changes from the hosted app are turned off on this server").WithFix("Run: gantry automation on")
+		}
+	}
 	return h.dispatch(ctx, cmd)
 }
 
@@ -151,6 +172,8 @@ func (h *Handler) dispatch(ctx context.Context, cmd Command) (any, error) {
 		if err != nil {
 			return nil, err
 		}
+		// The server decides this one, not whoever sends the settings. It starts on, and gantry automation off ends it.
+		p.Config.Agent = config.Agent{Automation: true}
 		// The link holds the claim token, so it doesn't go back through the gateway.
 		_, err = e.Install(ctx, install.Options{Config: p.Config, Sealed: p.Sealed, Version: p.Version})
 		return nil, err
@@ -182,10 +205,6 @@ func (h *Handler) dispatch(ctx context.Context, cmd Command) (any, error) {
 		c, err := config.Load(h.Home)
 		if err != nil {
 			return nil, err
-		}
-		// gantry automation off refuses any upgrade the agent asks for. The hosted app can't change it.
-		if !c.Agent.Automation {
-			return nil, failure.New(failure.AutomationOff, "upgrades from the hosted app are turned off on this server").WithFix("Run: gantry automation on")
 		}
 		if p.Automatic {
 			if err := e.AutomaticUpgrade(c, src); err != nil {

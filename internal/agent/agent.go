@@ -138,7 +138,8 @@ type EnrollRequest struct {
 
 // Enroll trades a one-time token for an agent ID. The private key is made here and stays here.
 func Enroll(ctx context.Context, home, gateway, token, sealKey, publicIP, engineVersion string, hc *http.Client) (Identity, error) {
-	if !strings.HasPrefix(gateway, "https://") && !strings.HasPrefix(gateway, "http://127.0.0.1") && !strings.HasPrefix(gateway, "http://localhost") {
+	u, err := url.Parse(gateway)
+	if err != nil || (u.Scheme != "https" && !(u.Scheme == "http" && (u.Hostname() == "127.0.0.1" || u.Hostname() == "localhost"))) {
 		return Identity{}, errors.New("the gateway must use HTTPS")
 	}
 	pub, priv, err := ed25519.GenerateKey(rand.Reader)
