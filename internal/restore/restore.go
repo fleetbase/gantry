@@ -91,7 +91,7 @@ func (r *Restorer) Run(ctx context.Context, id string) error {
 		// The site stays closed: part-restored data must not take new orders.
 		j.Status = journal.Attention
 		_ = j.Save()
-		r.Events.Failed(events.RunFailed, "", err)
+		r.Events.FailedWith(events.RunFailed, "", err, map[string]any{"status": string(journal.Attention)})
 		return err
 	}
 	j.Status = journal.Done

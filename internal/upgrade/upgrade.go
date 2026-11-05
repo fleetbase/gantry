@@ -462,7 +462,7 @@ func (u *Upgrader) attention(j *journal.Journal, err error) error {
 	if serr := j.Save(); serr != nil {
 		err = errors.Join(err, serr)
 	}
-	u.Events.Failed(events.RunFailed, "", err)
+	u.Events.FailedWith(events.RunFailed, "", err, map[string]any{"status": string(journal.Attention)})
 	return err
 }
 

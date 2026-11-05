@@ -93,9 +93,12 @@ func (s *Stream) Logf(step, format string, args ...any) {
 }
 
 // Failed reports a step or run failure with its code, owner and fix.
-func (s *Stream) Failed(kind Kind, step string, err error) {
+func (s *Stream) Failed(kind Kind, step string, err error) { s.FailedWith(kind, step, err, nil) }
+
+// FailedWith is Failed with extra data, such as a run's final status.
+func (s *Stream) FailedWith(kind Kind, step string, err error, data map[string]any) {
 	code := failure.CodeOf(err)
-	e := Event{Kind: kind, Step: step, Code: code, Owner: failure.OwnerOf(code), Message: err.Error()}
+	e := Event{Kind: kind, Step: step, Code: code, Owner: failure.OwnerOf(code), Message: err.Error(), Data: data}
 	var fe *failure.Error
 	if asFailure(err, &fe) {
 		e.Message = fe.Msg

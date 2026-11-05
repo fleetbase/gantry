@@ -57,6 +57,7 @@ func Fixtures() map[string][]events.Event {
 	attention := runEvents("upgrade-sim", upgrade.Forward[:6], migrate, "")
 	attention = attention[:len(attention)-1]
 	attention = append(attention, runEvents("upgrade-sim", upgrade.Back[:3], &failAt{upgrade.StateVerifyRollback, failure.VerifyFailed, "the previous version didn't pass its tests", ""}, "")[1:]...)
+	attention[len(attention)-1].Data = map[string]any{"status": "needs_attention"}
 
 	return map[string][]events.Event{
 		"install-ok":          runEvents("install-sim", install.Steps, nil, "Fleetbase is running"),
