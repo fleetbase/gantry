@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://gantry.fleetbase.io/schemas/event.json",
+  "type": "object",
+  "required": ["seq", "time", "kind"],
+  "properties": {
+    "seq": { "type": "integer", "minimum": 1 },
+    "time": { "type": "string", "format": "date-time" },
+    "run": { "type": "string" },
+    "kind": {
+      "enum": ["run.start", "run.done", "run.failed", "step.start", "step.done", "step.failed", "step.skipped", "progress", "log", "command.result"]
+    },
+    "step": { "type": "string" },
+    "message": { "type": "string" },
+    "code": { "type": "string" },
+    "owner": { "enum": ["yours", "ours"] },
+    "fix": { "type": "string" },
+    "data": { "type": "object" }
+  },
+  "additionalProperties": false
+}

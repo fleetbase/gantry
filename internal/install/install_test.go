@@ -1,0 +1,187 @@
+package install
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"testing/fstest"
+
+	"github.com/fleetbase/gantry/internal/config"
+	"github.com/fleetbase/gantry/internal/events"
+	"github.com/fleetbase/gantry/internal/failure"
+	"github.com/fleetbase/gantry/internal/journal"
+	"github.com/fleetbase/gantry/internal/sys"
+)
+
+type fakeRunner struct {
+	calls []string
+	fail  func(string) error
+}
+
+func (f *fakeRunner) Run(_ context.Context, c sys.Cmd) (sys.Result, error) {
+	s := c.String()
+	f.calls = append(f.calls, s)
+	if f.fail != nil {
+		if err := f.fail(s); err != nil {
+			return sys.Result{Code: 1}, err
+		}
+	}
+	return sys.Result{Stdout: "ok"}, nil
+}
+
+func (f *fakeRunner) count(sub string) int {
+	n := 0
+	for _, c := range f.calls {
+		if strings.Contains(c, sub) {
+			n++
+		}
+	}
+	return n
+}
+
+func setup(t *testing.T, r *fakeRunner) (*Installer, *[]events.Event) {
+	t.Helper()
+	c := config.Defaults("fleet.example.com")
+	c.Domain.TLS = "internal"
+	var seen []events.Event
+	s := events.New("", events.Func(func(e events.Event) { seen = append(seen, e) }))
+	in := New(Options{
+		Home: t.TempDir(), Config: c, Version: "v0.7.76",
+		StackFS: fstest.MapFS{"compose.yml": {Data: []byte("services: {}\n")}},
+	}, r, s)
+	in.Verify = func(context.Context, config.Config, string) error { return nil }
+	return in, &seen
+}
+
+func TestFreshInstallRunsEveryStepInOrderAndOpens(t *testing.T) {
+	r := &fakeRunner{}
+	in, seen := setup(t, r)
+	if err := in.Execute(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var started []string
+	for _, e := range *seen {
+		if e.Kind == events.StepStart {
+			started = append(started, e.Step)
+		}
+	}
+	if strings.Join(started, ",") != strings.Join(Steps, ",") {
+		t.Fatalf("steps: %v", started)
+	}
+	if in.Stack.InMaintenance() {
+		t.Fatal("site left closed")
+	}
+	if in.Stack.CurrentVersion() != "v0.7.76" {
+		t.Fatal(in.Stack.CurrentVersion())
+	}
+	if r.count("./deploy.sh") != 1 {
+		t.Fatal(r.calls)
+	}
+	p, _ := in.Stack.Provided()
+	if p["claim_token"] == "" {
+		t.Fatal("no claim token")
+	}
+	if last := (*seen)[len(*seen)-1]; last.Kind != events.RunDone {
+		t.Fatalf("%+v", last)
+	}
+	if !strings.Contains(in.SetupLink(), "/onboard?claim="+p["claim_token"]) {
+		t.Fatal(in.SetupLink())
+	}
+}
+
+func TestFailedStepRetriesFromThatStepAndKeepsSecrets(t *testing.T) {
+	broken := true
+	r := &fakeRunner{fail: func(s string) error {
+		if broken && strings.Contains(s, "./deploy.sh") {
+			return errors.New("migration failed")
+		}
+		return nil
+	}}
+	in, seen := setup(t, r)
+	err := in.Execute(context.Background())
+	if failure.CodeOf(err) != failure.DeployFailed {
+		t.Fatal(err)
+	}
+	if !in.Stack.InMaintenance() {
+		t.Fatal("site must stay closed until tested")
+	}
+	key := func() string { g, _ := in.Stack.Generated(); return g["app_key"] }
+	before := key()
+	j, _ := journal.Load(in.Opts.Home)
+	if j.Step(StepDatabase).Status != journal.Failed || j.Step(StepStart).Status != journal.Done {
+		t.Fatalf("%+v", j.Step(StepDatabase))
+	}
+	pulls := r.count(" pull ")
+
+	broken = false
+	*seen = nil
+	if err := in.Execute(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if r.count(" pull ") != pulls {
+		t.Fatal("finished steps ran again")
+	}
+	if key() != before {
+		t.Fatal("app key changed on retry")
+	}
+	skipped := 0
+	for _, e := range *seen {
+		if e.Kind == events.StepSkip {
+			skipped++
+		}
+	}
+	if skipped != 4 {
+		t.Fatalf("skipped %d", skipped)
+	}
+}
+
+func TestFailedTestLeavesTheSiteClosed(t *testing.T) {
+	in, _ := setup(t, &fakeRunner{})
+	in.Verify = func(context.Context, config.Config, string) error {
+		_ = in.Stack.Maintenance(false)
+		return failure.New(failure.VerifyFailed, "queue")
+	}
+	if err := in.Execute(context.Background()); failure.CodeOf(err) != failure.VerifyFailed {
+		t.Fatal(err)
+	}
+	if !in.Stack.InMaintenance() {
+		t.Fatal("an untested site was opened")
+	}
+}
+
+func TestSecondInstallIsRefused(t *testing.T) {
+	in, _ := setup(t, &fakeRunner{})
+	if err := in.Execute(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := in.Execute(context.Background()); err == nil {
+		t.Fatal("reinstalled over a live server")
+	}
+}
+
+func TestSecretsStayOutOfEvents(t *testing.T) {
+	r := &fakeRunner{}
+	in, seen := setup(t, r)
+	if err := in.Execute(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	g, _ := in.Stack.Generated()
+	p, _ := in.Stack.Provided()
+	g["claim_token"] = p["claim_token"]
+	for _, e := range *seen {
+		for _, v := range g {
+			if strings.Contains(e.Message, v) {
+				t.Fatalf("secret in event %+v", e)
+			}
+		}
+	}
+	cfg, _ := os.ReadFile(filepath.Join(in.Opts.Home, "config.yml"))
+	for _, v := range g {
+		if strings.Contains(string(cfg), v) {
+			t.Fatal("secret in config.yml")
+		}
+	}
+}

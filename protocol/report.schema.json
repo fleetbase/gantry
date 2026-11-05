@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://gantry.fleetbase.io/schemas/report.json",
+  "$comment": "F07 tells customers exactly what's sent. Change that screen before changing this.",
+  "type": "object",
+  "required": ["version", "services", "disk_free_bytes", "memory_free_gb", "maintenance"],
+  "properties": {
+    "version": { "type": "string" },
+    "services": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "state"],
+        "properties": { "name": { "type": "string" }, "state": { "type": "string" }, "health": { "type": "string" } },
+        "additionalProperties": false
+      }
+    },
+    "disk_free_bytes": { "type": "integer" },
+    "memory_free_gb": { "type": "number" },
+    "cert_expires": { "type": "string", "format": "date-time" },
+    "last_backup": { "type": "string", "format": "date-time" },
+    "last_backup_seconds": { "type": "integer" },
+    "maintenance": { "type": "boolean" },
+    "run": { "type": "string" },
+    "run_status": { "type": "string" }
+  },
+  "additionalProperties": false
+}

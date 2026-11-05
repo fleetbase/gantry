@@ -1,0 +1,24 @@
+{
+  "$comment": "The whole action list. The engine refuses anything else. A test keeps this file and internal/agent in step, and gantry-cloud/packages/contracts must match it.",
+  "actions": {
+    "preflight.run": { "params": [] },
+    "test.database": { "params": ["database", "sealed"] },
+    "test.storage": { "params": ["storage", "sealed"] },
+    "test.smtp": { "params": ["email", "sealed", "to"] },
+    "check.dns": { "params": ["names"] },
+    "config.apply": { "params": ["config", "sealed"] },
+    "install.start": { "params": ["config", "sealed", "version"] },
+    "install.retry": { "params": [] },
+    "upgrade.check": { "params": ["manifest", "signature", "acks"] },
+    "upgrade.start": { "params": ["manifest", "signature", "acks", "automatic"] },
+    "upgrade.rollback": { "params": ["confirmation"] },
+    "backup.run": { "params": [] },
+    "backup.list": { "params": [] },
+    "restore.start": { "params": ["backup_id", "confirmation"] },
+    "support.collect": { "params": [] },
+    "support.send": { "params": ["confirmation"] },
+    "agent.rotate": { "params": [] },
+    "agent.disconnect": { "params": [] },
+    "engine.update": { "params": [] }
+  }
+}

@@ -1,0 +1,24 @@
+# Signed engine releases. Keys are public in the binary. The private key is only in the protected
+# "release" GitHub environment, used by tag-triggered runs.
+version: 2
+project_name: gantry
+builds:
+  - main: ./cmd/gantry
+    binary: gantry
+    env: [CGO_ENABLED=0]
+    goos: [linux]
+    goarch: [amd64]
+    flags: [-trimpath]
+    ldflags:
+      - -s -w
+      - -X github.com/fleetbase/gantry/internal/engine.Version={{ .Version }}
+      - -X github.com/fleetbase/gantry/internal/manifest.CurrentKey={{ .Env.GANTRY_RELEASE_KEY_CURRENT }}
+      - -X github.com/fleetbase/gantry/internal/manifest.NextKey={{ .Env.GANTRY_RELEASE_KEY_NEXT }}
+archives:
+  - formats: [binary]
+    name_template: "gantry_{{ .Os }}_{{ .Arch }}"
+checksum:
+  name_template: checksums.txt
+release:
+  extra_files:
+    - glob: ./install.sh

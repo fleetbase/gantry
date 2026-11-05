@@ -1,0 +1,236 @@
+// Package config is config.yml: what screens F01 to F07 produce. It holds no secrets and is safe
+// to read. Secrets live in secrets/, and this file only says what they're for.
+package config
+
+import (
+	"fmt"
+	"net"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+
+	"github.com/fleetbase/gantry/internal/sys"
+)
+
+// DefaultHome is the server folder.
+const DefaultHome = "/opt/fleetbase"
+
+// Config is config.yml.
+type Config struct {
+	Schema    int       `yaml:"schema" json:"schema"`
+	Domain    Domain    `yaml:"domain" json:"domain"`
+	Database  Database  `yaml:"database" json:"database"`
+	Storage   Storage   `yaml:"storage" json:"storage"`
+	Email     Email     `yaml:"email" json:"email"`
+	Maps      Maps      `yaml:"maps" json:"maps"`
+	Backups   Backups   `yaml:"backups" json:"backups"`
+	Telemetry Telemetry `yaml:"telemetry" json:"telemetry"`
+	Agent     Agent     `yaml:"agent" json:"agent"`
+}
+
+// Domain is F01.
+type Domain struct {
+	Console   string `yaml:"console" json:"console"`
+	API       string `yaml:"api" json:"api"`
+	TLS       string `yaml:"tls" json:"tls"` // auto, own, internal
+	HTTPPort  int    `yaml:"http_port,omitempty" json:"http_port,omitempty"`
+	HTTPSPort int    `yaml:"https_port,omitempty" json:"https_port,omitempty"`
+}
+
+// Database is F02. The password is in secrets/.
+type Database struct {
+	Mode string `yaml:"mode" json:"mode"` // bundled, external
+	Host string `yaml:"host,omitempty" json:"host,omitempty"`
+	Port int    `yaml:"port,omitempty" json:"port,omitempty"`
+	Name string `yaml:"name,omitempty" json:"name,omitempty"`
+	User string `yaml:"user,omitempty" json:"user,omitempty"`
+}
+
+// Storage is F03. Keys are in secrets/.
+type Storage struct {
+	Mode     string `yaml:"mode" json:"mode"` // local, s3
+	Bucket   string `yaml:"bucket,omitempty" json:"bucket,omitempty"`
+	Region   string `yaml:"region,omitempty" json:"region,omitempty"`
+	Endpoint string `yaml:"endpoint,omitempty" json:"endpoint,omitempty"`
+}
+
+// Email is F04. Passwords and API keys are in secrets/.
+type Email struct {
+	Mode     string `yaml:"mode" json:"mode"` // none, smtp, postmark, ses, mailgun, sendgrid, resend
+	Host     string `yaml:"host,omitempty" json:"host,omitempty"`
+	Port     int    `yaml:"port,omitempty" json:"port,omitempty"`
+	User     string `yaml:"user,omitempty" json:"user,omitempty"`
+	From     string `yaml:"from,omitempty" json:"from,omitempty"`
+	FromName string `yaml:"from_name,omitempty" json:"from_name,omitempty"`
+	Domain   string `yaml:"domain,omitempty" json:"domain,omitempty"` // Mailgun's sending domain
+}
+
+// Maps is F05. A Google key is in secrets/.
+type Maps struct {
+	Mode    string `yaml:"mode" json:"mode"` // public, google, own
+	Tiles   string `yaml:"tiles,omitempty" json:"tiles,omitempty"`
+	Routing string `yaml:"routing,omitempty" json:"routing,omitempty"`
+}
+
+// Backups is F06. Keys are in secrets/.
+type Backups struct {
+	Every    string `yaml:"every" json:"every"` // 6h, 24h, 168h
+	At       string `yaml:"at" json:"at"`       // HH:MM, in Timezone
+	Timezone string `yaml:"timezone,omitempty" json:"timezone,omitempty"`
+	KeepDays int    `yaml:"keep_days" json:"keep_days"`
+	Mode     string `yaml:"mode" json:"mode"` // local, s3
+	Bucket   string `yaml:"bucket,omitempty" json:"bucket,omitempty"`
+	Region   string `yaml:"region,omitempty" json:"region,omitempty"`
+	Endpoint string `yaml:"endpoint,omitempty" json:"endpoint,omitempty"`
+}
+
+// Telemetry is F07, and defaults to off.
+type Telemetry struct {
+	Enabled bool `yaml:"enabled" json:"enabled"`
+}
+
+// Agent says how the engine talks to the hosted app.
+type Agent struct {
+	Gateway    string `yaml:"gateway,omitempty" json:"gateway,omitempty"`
+	Automation bool   `yaml:"automation" json:"automation"`
+}
+
+// Defaults returns a config with F01 to F07's defaults for a console address.
+func Defaults(domain string) Config {
+	return Config{
+		Schema:   1,
+		Domain:   Domain{Console: domain, API: "api." + domain, TLS: "auto", HTTPPort: 80, HTTPSPort: 443},
+		Database: Database{Mode: "bundled"},
+		Storage:  Storage{Mode: "local"},
+		Email:    Email{Mode: "none"},
+		Maps:     Maps{Mode: "public"},
+		Backups:  Backups{Every: "24h", At: "02:00", KeepDays: 14, Mode: "local"},
+		Agent:    Agent{Automation: true},
+	}
+}
+
+// Path is where config.yml lives.
+func Path(home string) string { return filepath.Join(home, "config.yml") }
+
+// Load reads config.yml.
+func Load(home string) (Config, error) {
+	b, err := os.ReadFile(Path(home))
+	if err != nil {
+		return Config{}, err
+	}
+	var c Config
+	if err := yaml.Unmarshal(b, &c); err != nil {
+		return Config{}, fmt.Errorf("config.yml: %w", err)
+	}
+	c.fill()
+	return c, c.Validate()
+}
+
+// Save writes config.yml.
+func Save(home string, c Config) error {
+	c.fill()
+	if err := c.Validate(); err != nil {
+		return err
+	}
+	b, err := yaml.Marshal(c)
+	if err != nil {
+		return err
+	}
+	return sys.WriteFile(Path(home), b, 0o644)
+}
+
+func (c *Config) fill() {
+	if c.Schema == 0 {
+		c.Schema = 1
+	}
+	if c.Domain.API == "" && c.Domain.Console != "" {
+		c.Domain.API = "api." + c.Domain.Console
+	}
+	if c.Domain.TLS == "" {
+		c.Domain.TLS = "auto"
+	}
+	if c.Domain.HTTPPort == 0 {
+		c.Domain.HTTPPort = 80
+	}
+	if c.Domain.HTTPSPort == 0 {
+		c.Domain.HTTPSPort = 443
+	}
+	if c.Database.Port == 0 && c.Database.Mode == "external" {
+		c.Database.Port = 3306
+	}
+}
+
+var hostname = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$`)
+
+func oneOf(field, v string, allowed ...string) error {
+	for _, a := range allowed {
+		if v == a {
+			return nil
+		}
+	}
+	return fmt.Errorf("%s must be one of %s (got %q)", field, strings.Join(allowed, ", "), v)
+}
+
+// safe rejects values that would break out of an env file line or a rendered template.
+func safe(field, v string) error {
+	if strings.ContainsAny(v, "\n\r\"'`$\\ ") {
+		return fmt.Errorf("%s has a character that isn't allowed", field)
+	}
+	return nil
+}
+
+// Validate checks the config can be rendered safely.
+func (c Config) Validate() error {
+	for _, d := range []struct{ name, v string }{{"domain.console", c.Domain.Console}, {"domain.api", c.Domain.API}} {
+		if !hostname.MatchString(d.v) || net.ParseIP(d.v) != nil {
+			return fmt.Errorf("%s must be a hostname (got %q)", d.name, d.v)
+		}
+	}
+	checks := []error{
+		oneOf("domain.tls", c.Domain.TLS, "auto", "own", "internal"),
+		oneOf("database.mode", c.Database.Mode, "bundled", "external"),
+		oneOf("storage.mode", c.Storage.Mode, "local", "s3"),
+		oneOf("email.mode", c.Email.Mode, "none", "smtp", "postmark", "ses", "mailgun", "sendgrid", "resend"),
+		oneOf("maps.mode", c.Maps.Mode, "public", "google", "own"),
+		oneOf("backups.mode", c.Backups.Mode, "local", "s3"),
+		oneOf("backups.every", c.Backups.Every, "6h", "24h", "168h"),
+	}
+	for _, e := range checks {
+		if e != nil {
+			return e
+		}
+	}
+	for _, f := range []struct{ name, v string }{
+		{"database.host", c.Database.Host}, {"database.name", c.Database.Name}, {"database.user", c.Database.User},
+		{"storage.bucket", c.Storage.Bucket}, {"storage.region", c.Storage.Region}, {"storage.endpoint", c.Storage.Endpoint},
+		{"email.host", c.Email.Host}, {"email.user", c.Email.User}, {"email.from", c.Email.From}, {"email.domain", c.Email.Domain},
+		{"maps.tiles", c.Maps.Tiles}, {"maps.routing", c.Maps.Routing},
+		{"backups.bucket", c.Backups.Bucket}, {"backups.region", c.Backups.Region}, {"backups.endpoint", c.Backups.Endpoint},
+	} {
+		if err := safe(f.name, f.v); err != nil {
+			return err
+		}
+	}
+	if c.Database.Mode == "external" && (c.Database.Host == "" || c.Database.Name == "" || c.Database.User == "") {
+		return fmt.Errorf("an external database needs a host, name and user")
+	}
+	if c.Storage.Mode == "s3" && c.Storage.Bucket == "" {
+		return fmt.Errorf("S3 storage needs a bucket")
+	}
+	if c.Backups.Mode == "s3" && c.Backups.Bucket == "" {
+		return fmt.Errorf("S3 backups need a bucket")
+	}
+	if c.Email.Mode != "none" && c.Email.From == "" {
+		return fmt.Errorf("email needs a from address")
+	}
+	if c.Backups.KeepDays < 1 {
+		return fmt.Errorf("backups.keep_days must be at least 1")
+	}
+	if !regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]$`).MatchString(c.Backups.At) {
+		return fmt.Errorf("backups.at must be HH:MM (got %q)", c.Backups.At)
+	}
+	return nil
+}
