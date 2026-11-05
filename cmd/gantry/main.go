@@ -47,6 +47,7 @@ const usage = `gantry installs, upgrades and looks after Fleetbase on this serve
   gantry support [--preview]         write a support bundle with secrets removed
   gantry agent enroll|run|disconnect|rotate|simulate
   gantry automation on|off           allow or refuse upgrades from the hosted app
+  gantry setup-link                  print the link for creating the first account
   gantry self-update                 replace this program with the latest signed release
   gantry version
 
@@ -130,6 +131,15 @@ func run(ctx context.Context, cmd string, args []string) error {
 		return cmdAgent(ctx, args)
 	case "automation":
 		return cmdAutomation(args)
+	case "setup-link":
+		c := flags(cmd)
+		c.fs.Parse(args)
+		link, err := c.engine().SetupLink()
+		if err != nil {
+			return err
+		}
+		fmt.Println(link)
+		return nil
 	case "self-update":
 		c := flags(cmd)
 		c.fs.Parse(args)
@@ -446,7 +456,7 @@ func cmdAgent(ctx context.Context, args []string) error {
 		if err != nil {
 			return err
 		}
-		id, err := agent.Enroll(ctx, *c.home, *gateway, *token, seal, engine.Version, &http.Client{Timeout: 30 * time.Second})
+		id, err := agent.Enroll(ctx, *c.home, *gateway, *token, seal, preflight.PublicIP(ctx), engine.Version, &http.Client{Timeout: 30 * time.Second})
 		if err != nil {
 			return err
 		}
@@ -542,7 +552,7 @@ func cmdSimulate(ctx context.Context, c common, args []string) error {
 	}
 	defer os.RemoveAll(home)
 	hc := &http.Client{Timeout: 60 * time.Second}
-	id, err := agent.Enroll(ctx, home, *gateway, *token, "c2ltdWxhdGVkLXNlYWwta2V5", "simulated", hc)
+	id, err := agent.Enroll(ctx, home, *gateway, *token, "c2ltdWxhdGVkLXNlYWwta2V5", "203.0.113.24", "simulated", hc)
 	if err != nil {
 		return err
 	}

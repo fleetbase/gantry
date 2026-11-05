@@ -92,6 +92,16 @@ func (e *Engine) Install(ctx context.Context, o install.Options) (string, error)
 	return in.SetupLink(), nil
 }
 
+// SetupLink is the link for creating the first account. It only reads this server, so it never crosses to the hosted
+// app. The token stops working once the first company exists.
+func (e *Engine) SetupLink() (string, error) {
+	c, err := e.config()
+	if err != nil {
+		return "", err
+	}
+	return install.New(install.Options{Home: e.Home, Config: c}, e.Run, e.Events).SetupLink(), nil
+}
+
 // RetryInstall carries on from the step that failed. It's the Retry button on I02.
 func (e *Engine) RetryInstall(ctx context.Context) (string, error) {
 	c, err := e.config()

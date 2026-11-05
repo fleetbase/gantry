@@ -241,13 +241,13 @@ func TestEnrollPollFlushRotate(t *testing.T) {
 	home := t.TempDir()
 	ctx := context.Background()
 
-	if _, err := Enroll(ctx, home, srv.URL, "wrong", "seal", "1.0.0", srv.Client()); err == nil {
+	if _, err := Enroll(ctx, home, srv.URL, "wrong", "seal", "203.0.113.24", "1.0.0", srv.Client()); err == nil {
 		t.Fatal("a bad token enrolled")
 	}
 	if _, err := os.Stat(keyPath(home)); err == nil {
 		t.Fatal("kept a key for a refused enrollment")
 	}
-	id, err := Enroll(ctx, home, srv.URL, "one-time", "seal", "1.0.0", srv.Client())
+	id, err := Enroll(ctx, home, srv.URL, "one-time", "seal", "203.0.113.24", "1.0.0", srv.Client())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -295,7 +295,7 @@ func TestEnrollPollFlushRotate(t *testing.T) {
 }
 
 func TestEnrollRefusesPlainHTTP(t *testing.T) {
-	if _, err := Enroll(context.Background(), t.TempDir(), "http://gateway.example.com", "t", "s", "1", http.DefaultClient); err == nil {
+	if _, err := Enroll(context.Background(), t.TempDir(), "http://gateway.example.com", "t", "s", "", "1", http.DefaultClient); err == nil {
 		t.Fatal("sent a token over plain HTTP")
 	}
 }

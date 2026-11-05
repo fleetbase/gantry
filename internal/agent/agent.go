@@ -129,6 +129,7 @@ type EnrollRequest struct {
 	Token         string `json:"token"`
 	PublicKey     string `json:"public_key"`
 	SealPublicKey string `json:"seal_public_key"`
+	PublicIP      string `json:"public_ip,omitempty"`
 	Hostname      string `json:"hostname"`
 	OS            string `json:"os"`
 	Arch          string `json:"arch"`
@@ -136,7 +137,7 @@ type EnrollRequest struct {
 }
 
 // Enroll trades a one-time token for an agent ID. The private key is made here and stays here.
-func Enroll(ctx context.Context, home, gateway, token, sealKey, engineVersion string, hc *http.Client) (Identity, error) {
+func Enroll(ctx context.Context, home, gateway, token, sealKey, publicIP, engineVersion string, hc *http.Client) (Identity, error) {
 	if !strings.HasPrefix(gateway, "https://") && !strings.HasPrefix(gateway, "http://127.0.0.1") && !strings.HasPrefix(gateway, "http://localhost") {
 		return Identity{}, errors.New("the gateway must use HTTPS")
 	}
@@ -150,7 +151,7 @@ func Enroll(ctx context.Context, home, gateway, token, sealKey, engineVersion st
 		AgentID string `json:"agent_id"`
 	}
 	if err := c.do(ctx, http.MethodPost, "/v1/enroll", EnrollRequest{
-		Token: token, PublicKey: base64.StdEncoding.EncodeToString(pub), SealPublicKey: sealKey,
+		Token: token, PublicKey: base64.StdEncoding.EncodeToString(pub), SealPublicKey: sealKey, PublicIP: publicIP,
 		Hostname: host, OS: runtime.GOOS, Arch: runtime.GOARCH, Engine: engineVersion,
 	}, &out); err != nil {
 		return Identity{}, err

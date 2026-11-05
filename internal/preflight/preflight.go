@@ -247,7 +247,7 @@ func Gather(ctx context.Context, run sys.Runner, home string, o Options) Facts {
 			}
 		}
 	}
-	if ip := publicIP(ctx); ip != "" {
+	if ip := PublicIP(ctx); ip != "" {
 		f.ServerIPs = append(f.ServerIPs, ip)
 	}
 	for _, d := range o.Domains {
@@ -264,7 +264,8 @@ func Gather(ctx context.Context, run sys.Runner, home string, o Options) Facts {
 	return f
 }
 
-func publicIP(ctx context.Context) string {
+// PublicIP asks what address this server reaches the internet from. Empty when it can't find out.
+func PublicIP(ctx context.Context) string {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://checkip.amazonaws.com", nil)

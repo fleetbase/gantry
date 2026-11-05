@@ -45,14 +45,18 @@ func (v *Verifier) wait() time.Duration {
 	return v.Wait
 }
 
+// skipVerify is for certificates this machine may not trust: Caddy's internal CA, or a customer's own or internal
+// CA. These checks talk to the proxy on this machine, so nothing crosses a network. An automatic certificate has
+// public roots, and is really checked.
+func skipVerify(c config.Config) bool { return c.Domain.TLS != "auto" }
+
 // Client reaches the proxy on this machine whatever DNS says, as a browser on the internet would.
-// It accepts Caddy's internal certificates only when the install is set up to use them.
 func Client(c config.Config) *http.Client {
 	port := strconv.Itoa(c.Domain.HTTPSPort)
 	return &http.Client{
 		Timeout: 20 * time.Second,
 		Transport: &http.Transport{
-			TLSClientConfig: &tls.Config{InsecureSkipVerify: c.Domain.TLS == "internal"},
+			TLSClientConfig: &tls.Config{InsecureSkipVerify: skipVerify(c)},
 			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 				return (&net.Dialer{Timeout: 10 * time.Second}).DialContext(ctx, network, "127.0.0.1:"+port)
 			},
@@ -314,7 +318,7 @@ func (v *Verifier) queueJob(ctx context.Context) error {
 func (v *Verifier) socket(ctx context.Context) error {
 	c := v.Config
 	return v.retry(ctx, 6, "Socket upgrade", func() error {
-		d := tls.Dialer{NetDialer: &net.Dialer{Timeout: 10 * time.Second}, Config: &tls.Config{ServerName: c.Domain.API, InsecureSkipVerify: c.Domain.TLS == "internal"}}
+		d := tls.Dialer{NetDialer: &net.Dialer{Timeout: 10 * time.Second}, Config: &tls.Config{ServerName: c.Domain.API, InsecureSkipVerify: skipVerify(c)}}
 		conn, err := d.DialContext(ctx, "tcp", "127.0.0.1:"+strconv.Itoa(c.Domain.HTTPSPort))
 		if err != nil {
 			return err
@@ -376,11 +380,12 @@ func WaitForCertificate(ctx context.Context, c config.Config, timeout, every tim
 		return nil
 	}
 	deadline := time.Now().Add(timeout)
+	skip := skipVerify(c)
 	var last error
 	for time.Now().Before(deadline) {
 		last = nil
 		for _, host := range []string{c.Domain.Console, c.Domain.API} {
-			d := tls.Dialer{NetDialer: &net.Dialer{Timeout: 10 * time.Second}, Config: &tls.Config{ServerName: host}}
+			d := tls.Dialer{NetDialer: &net.Dialer{Timeout: 10 * time.Second}, Config: &tls.Config{ServerName: host, InsecureSkipVerify: skip}}
 			conn, err := d.DialContext(ctx, "tcp", "127.0.0.1:"+strconv.Itoa(c.Domain.HTTPSPort))
 			if err != nil {
 				last = err
@@ -396,6 +401,9 @@ func WaitForCertificate(ctx context.Context, c config.Config, timeout, every tim
 			return ctx.Err()
 		case <-time.After(every):
 		}
+	}
+	if c.Domain.TLS == "own" {
+		return failure.Wrap(failure.CertificateFailed, "the proxy couldn't use your certificate", last).WithFix("Check that fullchain.pem and privkey.pem in the certs folder match each other and cover both addresses.")
 	}
 	return failure.Wrap(failure.CertificateFailed, "couldn't get a certificate", last).WithFix(fmt.Sprintf("Check that port 80 is open to the internet, on your server and in your provider's firewall, and that %s and %s point to this server.", c.Domain.Console, c.Domain.API))
 }
