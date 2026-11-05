@@ -2,6 +2,7 @@ package restore
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -17,6 +18,9 @@ import (
 type fake struct{}
 
 func (fake) Run(_ context.Context, c sys.Cmd) (sys.Result, error) {
+	if strings.Contains(c.String(), " ps ") {
+		return sys.Result{Stdout: `{"Service":"application","State":"running","Health":"healthy"}`}, nil
+	}
 	if c.Args[len(c.Args)-1] == "SHOW DATABASES" {
 		return sys.Result{Stdout: "fleetbase\n"}, nil
 	}

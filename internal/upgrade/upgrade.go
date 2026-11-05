@@ -297,7 +297,7 @@ func (u *Upgrader) run(ctx context.Context, j *journal.Journal, src Source, acks
 			if err := u.Stack.SetCurrent(to); err != nil {
 				return err
 			}
-			if _, err := u.Stack.Compose(ctx, to, "up", "-d", "--wait", "--wait-timeout", "600", "--remove-orphans"); err != nil {
+			if err := u.Stack.Up(ctx, to); err != nil {
 				return failure.Wrap(failure.StartFailed, "the new version didn't start", err)
 			}
 			return nil
@@ -412,7 +412,7 @@ func (u *Upgrader) rollback(ctx context.Context, j *journal.Journal) error {
 			if err := u.Stack.SetCurrent(from); err != nil {
 				return err
 			}
-			if _, err := u.Stack.Compose(ctx, from, "up", "-d", "--wait", "--wait-timeout", "600", "--remove-orphans"); err != nil {
+			if err := u.Stack.Up(ctx, from); err != nil {
 				return failure.Wrap(failure.RollbackFailed, "the previous version didn't start", err)
 			}
 			return nil

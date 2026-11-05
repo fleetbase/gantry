@@ -79,7 +79,7 @@ func (r *Restorer) Run(ctx context.Context, id string) error {
 		}},
 		{ID: "restore_files", Message: "Restoring files", Run: func(context.Context) error { return r.Backups.RestoreFiles(dir) }},
 		{ID: "start", Message: "Starting Fleetbase", Run: func(ctx context.Context) error {
-			if _, err := r.Stack.Compose(ctx, version, "up", "-d", "--wait", "--wait-timeout", "600"); err != nil {
+			if err := r.Stack.Up(ctx, version); err != nil {
 				return failure.Wrap(failure.StartFailed, "Fleetbase didn't start", err)
 			}
 			return nil

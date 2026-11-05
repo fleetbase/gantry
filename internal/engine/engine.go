@@ -300,7 +300,7 @@ func (e *Engine) ApplyConfig(ctx context.Context, c config.Config, sealed string
 	if v == "" {
 		return nil
 	}
-	if _, err := s.Compose(ctx, v, "up", "-d", "--wait", "--wait-timeout", "600"); err != nil {
+	if err := s.Up(ctx, v); err != nil {
 		return failure.Wrap(failure.StartFailed, "Fleetbase didn't restart with the new settings", err)
 	}
 	return nil

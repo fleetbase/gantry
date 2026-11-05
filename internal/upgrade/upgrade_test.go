@@ -39,6 +39,8 @@ func (w *world) Run(_ context.Context, c sys.Cmd) (sys.Result, error) {
 	}
 	last := c.Args[len(c.Args)-1]
 	switch {
+	case strings.Contains(s, " ps "):
+		return sys.Result{Stdout: `{"Service":"application","State":"running","Health":"healthy"}`}, nil
 	case last == "SHOW DATABASES":
 		return sys.Result{Stdout: "fleetbase\n"}, nil
 	case strings.Contains(s, "mysqldump"):

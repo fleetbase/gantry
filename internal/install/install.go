@@ -335,14 +335,15 @@ func (in *Installer) start(ctx context.Context, j *journal.Journal) error {
 	if err := in.Stack.SetCurrent(version); err != nil {
 		return err
 	}
-	services := []string{"up", "-d", "--wait", "--wait-timeout", "600", "cache"}
+	// Database and cache first, so the API's first boot finds them.
+	first := []string{"cache"}
 	if in.Opts.Config.Database.Mode == "bundled" {
-		services = append(services, "database")
+		first = append(first, "database")
 	}
-	if _, err := in.Stack.Compose(ctx, version, services...); err != nil {
+	if err := in.Stack.Up(ctx, version, first...); err != nil {
 		return failure.Wrap(failure.StartFailed, "the database or cache didn't start", err)
 	}
-	if _, err := in.Stack.Compose(ctx, version, "up", "-d", "--wait", "--wait-timeout", "600"); err != nil {
+	if err := in.Stack.Up(ctx, version); err != nil {
 		return failure.Wrap(failure.StartFailed, "Fleetbase didn't start", err)
 	}
 	return nil

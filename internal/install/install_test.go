@@ -29,6 +29,9 @@ func (f *fakeRunner) Run(_ context.Context, c sys.Cmd) (sys.Result, error) {
 			return sys.Result{Code: 1}, err
 		}
 	}
+	if strings.Contains(s, " ps ") {
+		return sys.Result{Stdout: `{"Service":"application","State":"running","Health":"healthy"}`}, nil
+	}
 	return sys.Result{Stdout: "ok"}, nil
 }
 

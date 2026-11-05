@@ -1,12 +1,15 @@
 package stack
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/fleetbase/gantry/internal/config"
+	"github.com/fleetbase/gantry/internal/sys"
 )
 
 func TestGeneratedSecretsSurviveARender(t *testing.T) {
@@ -158,5 +161,55 @@ func TestMaintenanceFlag(t *testing.T) {
 	}
 	if s.InMaintenance() {
 		t.Fatal("flag still set")
+	}
+}
+
+// slowStack reads unhealthy a few times on the way to healthy, which compose up --wait wouldn't wait for.
+type slowStack struct{ polls int }
+
+func (r *slowStack) Run(_ context.Context, c sys.Cmd) (sys.Result, error) {
+	if !strings.Contains(c.String(), " ps ") {
+		return sys.Result{}, nil
+	}
+	r.polls++
+	if r.polls < 3 {
+		return sys.Result{Stdout: `{"Service":"application","State":"running","Health":"unhealthy"}`}, nil
+	}
+	return sys.Result{Stdout: `{"Service":"application","State":"running","Health":"healthy"}`}, nil
+}
+
+func TestUpWaitsThroughASlowStart(t *testing.T) {
+	r := &slowStack{}
+	s := &Stack{Home: t.TempDir(), Run: r, ReadyEvery: time.Millisecond, ReadyTimeout: time.Minute}
+	if err := s.Up(context.Background(), "v1.0.0"); err != nil {
+		t.Fatal(err)
+	}
+	if r.polls != 3 {
+		t.Fatal(r.polls)
+	}
+}
+
+func TestUpNamesWhatItGaveUpOn(t *testing.T) {
+	r := &slowStack{polls: -1000}
+	s := &Stack{Home: t.TempDir(), Run: r, ReadyEvery: time.Millisecond, ReadyTimeout: 5 * time.Millisecond}
+	err := s.Up(context.Background(), "v1.0.0")
+	if err == nil || !strings.Contains(err.Error(), "application (unhealthy)") {
+		t.Fatal(err)
+	}
+}
+
+func TestNotReady(t *testing.T) {
+	ps := `{"Service":"queue","State":"exited","Health":""}
+{"Service":"console","State":"running","Health":""}
+{"Service":"cache","State":"running","Health":"starting"}
+`
+	if got := strings.Join(NotReady(ps, nil), ","); got != "cache (starting),queue (exited)" {
+		t.Fatal(got)
+	}
+	if got := NotReady(ps, []string{"console"}); got != nil {
+		t.Fatal(got)
+	}
+	if got := NotReady("", nil); got == nil {
+		t.Fatal("no containers can't be ready")
 	}
 }

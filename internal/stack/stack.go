@@ -24,6 +24,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/fleetbase/gantry/internal/config"
 	"github.com/fleetbase/gantry/internal/sys"
@@ -36,6 +37,10 @@ const ProjectName = "fleetbase"
 type Stack struct {
 	Home string
 	Run  sys.Runner
+
+	// How long and how often to wait for health checks. Tests shorten them.
+	ReadyTimeout time.Duration
+	ReadyEvery   time.Duration
 }
 
 // project is the compose project name. GANTRY_COMPOSE_PROJECT exists so a test on a developer's machine
