@@ -97,11 +97,15 @@ type Upgrader struct {
 	Closed func(ctx context.Context, version string) error
 	Public func(ctx context.Context, version string) error
 	Free   func(path string) (uint64, error)
+
+	// How long Check waits for a service reading unhealthy. Tests shorten them.
+	HealthWait  time.Duration
+	HealthEvery time.Duration
 }
 
 // New makes an upgrader.
 func New(s *stack.Stack, c config.Config, ev *events.Stream, b *backup.Manager, f *manifest.Fetcher, engine string) *Upgrader {
-	u := &Upgrader{Stack: s, Config: c, Events: ev, Backups: b, Fetcher: f, EngineVersion: engine, Free: sys.FreeBytes}
+	u := &Upgrader{Stack: s, Config: c, Events: ev, Backups: b, Fetcher: f, EngineVersion: engine, Free: sys.FreeBytes, HealthWait: 2 * time.Minute, HealthEvery: 10 * time.Second}
 	u.Health = func(ctx context.Context) health.Report { return health.Collect(ctx, s, c, b) }
 	u.Closed = func(ctx context.Context, version string) error {
 		return (&verify.Verifier{Stack: s, Config: c, Version: version, Events: ev}).Closed(ctx)
@@ -160,13 +164,30 @@ func (u *Upgrader) Check(ctx context.Context, src Source, acks []string) (CheckR
 	} else if src.DevVersion == from {
 		return res, failure.New(failure.VersionPath, "already on "+from)
 	}
-	if !report.Healthy() {
+	if !u.healthyWithin(ctx, report) {
 		return res, failure.New(failure.UnhealthyBefore, "Fleetbase isn't healthy, so upgrading now would make it hard to tell what went wrong")
 	}
 	if err := u.checkDisk(ctx); err != nil {
 		return res, err
 	}
 	return res, nil
+}
+
+// healthyWithin gives a service a moment, as one slow health check on a busy server shouldn't stop an upgrade.
+func (u *Upgrader) healthyWithin(ctx context.Context, report health.Report) bool {
+	deadline := time.Now().Add(u.HealthWait)
+	for !report.Healthy() {
+		if time.Now().After(deadline) {
+			return false
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(u.HealthEvery):
+		}
+		report = u.Health(ctx)
+	}
+	return true
 }
 
 func (u *Upgrader) checkEngine(m *manifest.Manifest) error {

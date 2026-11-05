@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/fleetbase/gantry/internal/backup"
 	"github.com/fleetbase/gantry/internal/config"
@@ -96,6 +97,7 @@ func setup(t *testing.T, w *world) *Upgrader {
 	u.Closed = func(context.Context, string) error { return nil }
 	u.Public = func(context.Context, string) error { return nil }
 	u.Free = func(string) (uint64, error) { return 100 << 30, nil }
+	u.HealthWait, u.HealthEvery = 0, time.Millisecond
 	return u
 }
 
@@ -389,6 +391,23 @@ func TestTamperedManifestOnDiskIsNotResumed(t *testing.T) {
 	os.WriteFile(filepath.Join(dir, "manifest.yml"), []byte("schema: 1"), 0o644)
 	os.WriteFile(filepath.Join(dir, "manifest.yml.sig"), []byte("AAAA"), 0o644)
 	if _, err := loadVerified(dir, nil); failure.CodeOf(err) != failure.SignatureInvalid {
+		t.Fatal(err)
+	}
+}
+
+func TestASlowHealthCheckDoesntStopAnUpgrade(t *testing.T) {
+	u := setup(t, &world{db: "data"})
+	calls := 0
+	u.Health = func(context.Context) health.Report {
+		calls++
+		state := "unhealthy"
+		if calls > 2 {
+			state = "healthy"
+		}
+		return health.Report{Services: []health.Service{{Name: "scheduler", State: "running", Health: state}}}
+	}
+	u.HealthWait = time.Minute
+	if err := u.Start(context.Background(), dev(), nil); err != nil {
 		t.Fatal(err)
 	}
 }
