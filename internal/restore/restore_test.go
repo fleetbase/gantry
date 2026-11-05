@@ -95,3 +95,18 @@ func TestBackupFromAnotherVersionIsRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestAFailedRestoreCanBeRunAgain(t *testing.T) {
+	r, meta := setup(t)
+	r.Closed = func(context.Context, string) error { return failure.New(failure.VerifyFailed, "no") }
+	if err := r.Run(context.Background(), meta.ID); err == nil {
+		t.Fatal("expected failure")
+	}
+	r.Closed = func(context.Context, string) error { return nil }
+	if err := r.Run(context.Background(), meta.ID); err != nil {
+		t.Fatal(err)
+	}
+	if r.Stack.InMaintenance() {
+		t.Fatal("left closed")
+	}
+}

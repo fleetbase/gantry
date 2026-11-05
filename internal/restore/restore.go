@@ -42,6 +42,12 @@ func (r *Restorer) Run(ctx context.Context, id string) error {
 	if version == "" {
 		return errors.New("nothing is installed here. On a new server use: gantry install --from-backup")
 	}
+	// A restore that stopped halfway can only be finished by restoring again, so it doesn't block this one.
+	if last, err := journal.Load(r.Stack.Home); err == nil && last.Kind == "restore" && last.Status == journal.Attention {
+		if err := last.Archive(r.Stack.Home); err != nil {
+			return err
+		}
+	}
 	run := "restore-" + time.Now().UTC().Format("20060102-150405")
 	j, err := journal.Create(r.Stack.Home, run, "restore", version, version, Steps)
 	if err != nil {

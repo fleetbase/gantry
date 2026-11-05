@@ -515,14 +515,15 @@ func (m *Manager) download(ctx context.Context, id, dir string) error {
 	return os.Rename(tmp, dir)
 }
 
-// RestoreDatabases replaces each database with the backup's copy. The database must be running.
+// RestoreDatabases replaces each database with the backup's copy. The database must be running. Foreign key checks
+// go off for the drop because Fleetbase's databases reference each other: storefront's tables point into the main one.
 func (m *Manager) RestoreDatabases(ctx context.Context, version, dir string, meta Meta) error {
 	for _, db := range meta.Databases {
 		if !dbName.MatchString(db) {
 			return failure.New(failure.RestoreFailed, "the backup names a database oddly: "+db)
 		}
 		m.logf("restoring %s", db)
-		if _, err := m.dbSQL(ctx, version, "DROP DATABASE IF EXISTS `"+db+"`; CREATE DATABASE `"+db+"` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"); err != nil {
+		if _, err := m.dbSQL(ctx, version, "SET FOREIGN_KEY_CHECKS=0; DROP DATABASE IF EXISTS `"+db+"`; CREATE DATABASE `"+db+"` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"); err != nil {
 			return failure.Wrap(failure.RestoreFailed, "couldn't recreate "+db, err)
 		}
 		if err := m.importDB(ctx, version, db, filepath.Join(dir, "db-"+db+".sql.zst")); err != nil {

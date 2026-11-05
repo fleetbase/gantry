@@ -29,7 +29,7 @@ func (f *fakeDB) Run(_ context.Context, c sys.Cmd) (sys.Result, error) {
 	switch {
 	case last == "SHOW DATABASES":
 		return sys.Result{Stdout: "fleetbase\nfleetbase_sandbox\nfleetbase_storefront\nmysql\nsys\nother\n"}, nil
-	case strings.HasPrefix(last, "DROP DATABASE"):
+	case strings.Contains(last, "DROP DATABASE"):
 		f.dropped = append(f.dropped, last)
 		return sys.Result{}, nil
 	case strings.Contains(strings.Join(c.Args, " "), "mysqldump"):
@@ -95,6 +95,9 @@ func TestBackupAndRestoreRoundTrip(t *testing.T) {
 		if db.imported[name] != want {
 			t.Fatalf("%s restored %q", name, db.imported[name])
 		}
+	}
+	if len(db.dropped) == 0 || !strings.HasPrefix(db.dropped[0], "SET FOREIGN_KEY_CHECKS=0;") {
+		t.Fatalf("a drop fails across databases with foreign keys on: %v", db.dropped)
 	}
 	if b, err := os.ReadFile(filepath.Join(uploads, "pod.jpg")); err != nil || string(b) != "photo" {
 		t.Fatalf("%v %q", err, b)

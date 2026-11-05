@@ -68,6 +68,9 @@ func main() {
 			if fe.Fix != "" {
 				fmt.Fprintf(os.Stderr, "%s\n", fe.Fix)
 			}
+			if fe.Err != nil {
+				fmt.Fprintf(os.Stderr, "Details: %v\n", fe.Err)
+			}
 		} else {
 			fmt.Fprintf(os.Stderr, "\n%v\n", err)
 		}
