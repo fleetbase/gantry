@@ -35,8 +35,8 @@ Add `--json` for the same events the agent sends.
 /opt/fleetbase/
   config.yml            your settings, with no secrets
   secrets/              0700: keys and passwords. Back this folder up yourself, somewhere safe
-  stack/v0.7.76/        compose.yml, Caddyfile and the maintenance page, plain files you can read
-  current -> stack/v0.7.76
+  stack/v0.9.5/        compose.yml, Caddyfile and the maintenance page, plain files you can read
+  current -> stack/v0.9.5
   data/                 database, cache, uploaded files and certificates
   backups/  state/  logs/  run/
 ```
