@@ -303,6 +303,7 @@ func (e *Engine) ApplyConfig(ctx context.Context, c config.Config, sealed string
 	} else {
 		c.Agent = config.Agent{Automation: true}
 	}
+	c.Fill()
 	if err := config.Save(e.Home, c); err != nil {
 		return err
 	}

@@ -75,6 +75,9 @@ type Installer struct {
 
 // New makes an installer.
 func New(o Options, run sys.Runner, s *events.Stream) *Installer {
+	// Settings from the hosted app leave the ports out. Without this, stack.env gets HTTP_PORT=0 and Docker publishes
+	// the proxy on a random port, so the certificate can never be issued.
+	o.Config.Fill()
 	in := &Installer{Opts: o, Run: run, Events: s, Stack: &stack.Stack{Home: o.Home, Run: run}, CertTimeout: 10 * time.Minute}
 	in.Verify = func(ctx context.Context, c config.Config, version string) error {
 		v := &verify.Verifier{Stack: in.Stack, Config: c, Version: version, Events: s}
