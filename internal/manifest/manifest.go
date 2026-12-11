@@ -52,11 +52,13 @@ type Step struct {
 	Setting string `yaml:"setting,omitempty" json:"setting,omitempty"`
 }
 
-// Images are pinned by digest.
+// Images are pinned by digest. ConsoleBuilder is the console's source with its dependencies installed:
+// the console takes its API address at build time, so each server builds its own from it.
 type Images struct {
-	API     string `yaml:"api" json:"api"`
-	Console string `yaml:"console" json:"console"`
-	Socket  string `yaml:"socket" json:"socket"`
+	API            string `yaml:"api" json:"api"`
+	Console        string `yaml:"console" json:"console"`
+	ConsoleBuilder string `yaml:"console_builder" json:"console_builder"`
+	Socket         string `yaml:"socket" json:"socket"`
 }
 
 // Stack is the compose stack's archive.
@@ -129,7 +131,7 @@ func (m *Manifest) Validate() error {
 			return bad("step " + s.ID + ": ack setting needs a setting")
 		}
 	}
-	for name, ref := range map[string]string{"api": m.Images.API, "console": m.Images.Console, "socket": m.Images.Socket} {
+	for name, ref := range map[string]string{"api": m.Images.API, "console": m.Images.Console, "console_builder": m.Images.ConsoleBuilder, "socket": m.Images.Socket} {
 		if !digestRef.MatchString(ref) {
 			return bad("image " + name + " must be pinned by digest")
 		}

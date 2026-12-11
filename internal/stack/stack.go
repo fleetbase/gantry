@@ -4,7 +4,6 @@
 //	secrets/               0700: generated.env, provided.env, app.env, database.env, socket.env
 //	stack/<version>/       compose.yml, Caddyfile, site/, mysql-init/, stack.env
 //	current -> stack/<version>
-//	config/                fleetbase.config.json for the console
 //	data/  certs/  backups/  state/  run/  logs/
 package stack
 
@@ -27,6 +26,7 @@ import (
 	"time"
 
 	"github.com/fleetbase/gantry/internal/config"
+	"github.com/fleetbase/gantry/internal/failure"
 	"github.com/fleetbase/gantry/internal/sys"
 )
 
@@ -53,7 +53,7 @@ func project() string {
 }
 
 // Images overrides the images a version's compose file would use. A signed release pins digests.
-type Images struct{ API, Console, Socket string }
+type Images struct{ API, Console, ConsoleBuilder, Socket string }
 
 // EnsureLayout creates the server folder.
 func (s *Stack) EnsureLayout() error {
@@ -362,18 +362,17 @@ func (s *Stack) RenderConfig(c config.Config) error {
 	}); err != nil {
 		return err
 	}
-	consoleCfg, err := json.MarshalIndent(map[string]any{
-		"API_HOST":             "https://" + withPort(c.Domain.API, c.Domain.HTTPSPort),
-		"API_SECURE":           true,
-		"SOCKETCLUSTER_HOST":   c.Domain.API,
-		"SOCKETCLUSTER_PORT":   strconv.Itoa(c.Domain.HTTPSPort),
-		"SOCKETCLUSTER_PATH":   "/socketcluster/",
-		"SOCKETCLUSTER_SECURE": true,
-	}, "", "  ")
-	if err != nil {
-		return err
+	return nil
+}
+
+// BuildConsole builds a version's console for the addresses in its stack.env. A production console
+// reads its API address at build time, so it's built on the server, from the release's builder image.
+func (s *Stack) BuildConsole(ctx context.Context, version string) error {
+	if _, err := s.Compose(ctx, version, "build", "console"); err != nil {
+		return failure.Wrap(failure.ConsoleBuild, "couldn't build the console", err).
+			WithFix("Building the console needs about 3 GB of free memory. Check the server's memory, then retry.")
 	}
-	return sys.WriteFile(filepath.Join(s.Home, "config", "fleetbase.config.json"), append(consoleCfg, '\n'), 0o644)
+	return nil
 }
 
 // RenderVersion writes a version's stack.env. It holds no secrets.
@@ -403,10 +402,37 @@ func (s *Stack) RenderVersion(c config.Config, version string, img Images) error
 	if img.Console != "" {
 		lines = append(lines, "FLEETBASE_CONSOLE_IMAGE="+img.Console)
 	}
+	if img.ConsoleBuilder != "" {
+		lines = append(lines, "FLEETBASE_CONSOLE_BUILDER_IMAGE="+img.ConsoleBuilder)
+	}
 	if img.Socket != "" {
 		lines = append(lines, "FLEETBASE_SOCKET_IMAGE="+img.Socket)
 	}
 	return sys.WriteFile(filepath.Join(s.VersionDir(version), "stack.env"), []byte(strings.Join(lines, "\n")+"\n"), 0o644)
+}
+
+// VersionImages reads back the images a version's stack.env pins, so it can be rendered again with new
+// settings without fetching its manifest.
+func (s *Stack) VersionImages(version string) (Images, error) {
+	b, err := os.ReadFile(filepath.Join(s.VersionDir(version), "stack.env"))
+	if err != nil {
+		return Images{}, err
+	}
+	var img Images
+	for _, line := range strings.Split(string(b), "\n") {
+		k, v, _ := strings.Cut(line, "=")
+		switch k {
+		case "FLEETBASE_API_IMAGE":
+			img.API = v
+		case "FLEETBASE_CONSOLE_IMAGE":
+			img.Console = v
+		case "FLEETBASE_CONSOLE_BUILDER_IMAGE":
+			img.ConsoleBuilder = v
+		case "FLEETBASE_SOCKET_IMAGE":
+			img.Socket = v
+		}
+	}
+	return img, nil
 }
 
 // Compose runs docker compose for a version's stack.

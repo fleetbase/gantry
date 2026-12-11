@@ -7,6 +7,7 @@ import (
 	"bufio"
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -69,6 +70,11 @@ func baseURL(c config.Config, host string) string {
 }
 
 func get(ctx context.Context, client *http.Client, url string) (int, string, error) {
+	return getUpTo(ctx, client, url, 1<<20)
+}
+
+// getUpTo is get for a larger body, such as the console's script.
+func getUpTo(ctx context.Context, client *http.Client, url string, limit int64) (int, string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return 0, "", err
@@ -78,7 +84,7 @@ func get(ctx context.Context, client *http.Client, url string) (int, string, err
 		return 0, "", err
 	}
 	defer res.Body.Close()
-	b, err := io.ReadAll(io.LimitReader(res.Body, 1<<20))
+	b, err := io.ReadAll(io.LimitReader(res.Body, limit))
 	return res.StatusCode, string(b), err
 }
 
@@ -158,11 +164,10 @@ func (v *Verifier) Checks(ctx context.Context) error {
 	}
 	v.pass("Console serves its page")
 
-	_, body, err = get(ctx, client, console+"/fleetbase.config.json")
-	if err != nil || !strings.Contains(body, c.Domain.API) {
-		return fail("console config points at the API", err)
+	if err := consoleBuiltFor(ctx, client, console, body, c.Domain.API); err != nil {
+		return fail("console was built for https://"+c.Domain.API, err)
 	}
-	v.pass("Console config points at the API")
+	v.pass("Console was built for the API address")
 
 	if err := v.Migrations(ctx); err != nil {
 		return err
@@ -252,15 +257,38 @@ func (v *Verifier) Public(ctx context.Context) error {
 	}); err != nil {
 		return err
 	}
-	_, body, err := get(ctx, client, baseURL(c, c.Domain.Console)+"/fleetbase.config.json")
-	if err != nil || !strings.Contains(body, c.Domain.API) {
-		return fail("console config points at the API", err)
+	console := baseURL(c, c.Domain.Console)
+	_, page, err := get(ctx, client, console+"/")
+	if err == nil {
+		err = consoleBuiltFor(ctx, client, console, page, c.Domain.API)
 	}
-	v.pass("Console config points at the API")
+	if err != nil {
+		return fail("console was built for https://"+c.Domain.API, err)
+	}
+	v.pass("Console was built for the API address")
 	if err := v.socket(ctx); err != nil {
 		return err
 	}
 	v.pass("Socket accepts a connection through the proxy")
+	return nil
+}
+
+var consoleScript = regexp.MustCompile(`/assets/@fleetbase/console-[0-9a-f]+\.js`)
+
+// consoleBuiltFor checks that the console's own script names the API. A production console takes its
+// API address at build time, so a console built for another address calls the wrong host.
+func consoleBuiltFor(ctx context.Context, client *http.Client, console, page, apiDomain string) error {
+	script := consoleScript.FindString(page)
+	if script == "" {
+		return errors.New("the console page doesn't load its script")
+	}
+	_, body, err := getUpTo(ctx, client, console+script, 64<<20)
+	if err != nil {
+		return err
+	}
+	if !strings.Contains(body, "https://"+apiDomain) {
+		return errors.New("the console's script doesn't name https://" + apiDomain)
+	}
 	return nil
 }
 

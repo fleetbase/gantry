@@ -390,7 +390,7 @@ func (u *Upgrader) pull(ctx context.Context, src Source, to string) error {
 			}
 		}
 		m := src.Manifest
-		if err := u.Stack.RenderVersion(u.Config, to, stack.Images{API: m.Images.API, Console: m.Images.Console, Socket: m.Images.Socket}); err != nil {
+		if err := u.Stack.RenderVersion(u.Config, to, stack.Images{API: m.Images.API, Console: m.Images.Console, ConsoleBuilder: m.Images.ConsoleBuilder, Socket: m.Images.Socket}); err != nil {
 			return err
 		}
 	} else if src.DevFS != nil {
@@ -404,14 +404,16 @@ func (u *Upgrader) pull(ctx context.Context, src Source, to string) error {
 	if src.DevImages.API != "" {
 		return nil
 	}
-	if _, err := u.Stack.Compose(ctx, to, "pull", "--quiet"); err != nil {
+	if _, err := u.Stack.Compose(ctx, to, "pull", "--quiet", "--ignore-buildable"); err != nil {
 		if src.Manifest == nil {
 			u.Events.Logf(StatePull, "pull failed, carrying on with local images: %v", err)
 			return nil
 		}
 		return failure.Wrap(failure.PullFailed, "couldn't download the new version", err)
 	}
-	return nil
+	// Built before the site closes, so it adds nothing to the downtime.
+	u.Events.Logf(StatePull, "building the console for %s", u.Config.Domain.API)
+	return u.Stack.BuildConsole(ctx, to)
 }
 
 // rollback puts the previous version back. It keeps the maintenance page on until that version has

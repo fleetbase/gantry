@@ -111,6 +111,20 @@ func TestStackEnvHoldsNoSecrets(t *testing.T) {
 	}
 }
 
+// A settings change re-renders stack.env from the images already pinned there.
+func TestVersionImagesReadsBackWhatWasRendered(t *testing.T) {
+	s := &Stack{Home: t.TempDir()}
+	c := config.Defaults("fleet.example.com")
+	want := Images{API: "a@sha256:1", Console: "c@sha256:2", ConsoleBuilder: "b@sha256:3", Socket: "s@sha256:4"}
+	if err := s.RenderVersion(c, "v1.0.0", want); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.VersionImages("v1.0.0")
+	if err != nil || got != want {
+		t.Fatalf("%+v %v", got, err)
+	}
+}
+
 func TestSealRoundTrip(t *testing.T) {
 	s := &Stack{Home: t.TempDir()}
 	pub, err := s.SealPublicKey()

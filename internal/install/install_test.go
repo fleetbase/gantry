@@ -84,7 +84,7 @@ func TestFreshInstallRunsEveryStepInOrderAndOpens(t *testing.T) {
 	if in.Stack.CurrentVersion() != "v0.7.76" {
 		t.Fatal(in.Stack.CurrentVersion())
 	}
-	if r.count("./deploy.sh") != 1 {
+	if r.count("./deploy.sh") != 1 || r.count("build console") != 1 {
 		t.Fatal(r.calls)
 	}
 	p, _ := in.Stack.Provided()
