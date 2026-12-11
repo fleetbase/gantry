@@ -83,10 +83,16 @@ func TestExternalPasswordIsEscapedInTheDatabaseURL(t *testing.T) {
 	}
 }
 
-func TestConfigOnlyRendersOffByDefaultTelemetryAndClosedSignUp(t *testing.T) {
-	env := appEnv(config.Defaults("fleet.example.com"), Secrets{}, Secrets{})
-	if env["TELEMETRY_DISABLED"] != "true" || env["ONBOARD_ALLOW_REGISTRATION"] != "false" {
-		t.Fatalf("%v %v", env["TELEMETRY_DISABLED"], env["ONBOARD_ALLOW_REGISTRATION"])
+func TestConfigRendersTelemetryOffByDefault(t *testing.T) {
+	env := appEnv(config.Defaults("fleet.example.com"), Secrets{}, Secrets{"admin_password": "Str0ng!Pass"})
+	if env["TELEMETRY_DISABLED"] != "true" {
+		t.Fatal(env["TELEMETRY_DISABLED"])
+	}
+	// The first account's password goes to one command on stdin, never into the app's environment.
+	for k, v := range env {
+		if strings.HasPrefix(k, "ONBOARD_") || v == "Str0ng!Pass" {
+			t.Fatalf("%s=%s", k, v)
+		}
 	}
 }
 

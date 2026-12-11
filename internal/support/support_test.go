@@ -21,7 +21,7 @@ func (l logsWithSecrets) Run(_ context.Context, c sys.Cmd) (sys.Result, error) {
 		"connecting with app key " + g["app_key"],
 		"db pw " + g["database_password"] + " root " + g["database_root_password"],
 		"socket " + g["socket_key"],
-		"customer " + p["storage_secret_key"] + " mail " + p["email_password"] + " " + p["claim_token"],
+		"customer " + p["storage_secret_key"] + " mail " + p["email_password"] + " " + p["admin_password"],
 		"mysql://user:another-secret@db.example.com/fleetbase",
 		"MAIL_PASSWORD=unlisted-pass",
 		`{"api_key":"unlisted-key"}`,
@@ -39,7 +39,7 @@ func TestBundleHoldsNoSecret(t *testing.T) {
 	if err := config.Save(s.Home, c); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetProvided(stack.Secrets{"storage_secret_key": "known-storage-secret", "email_password": "known-mail-pass", "claim_token": "known-claim-token"}); err != nil {
+	if err := s.SetProvided(stack.Secrets{"storage_secret_key": "known-storage-secret", "email_password": "known-mail-pass", "admin_password": "known-admin-password"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.RenderConfig(c); err != nil {
@@ -56,7 +56,7 @@ func TestBundleHoldsNoSecret(t *testing.T) {
 		t.Fatal(err)
 	}
 	g, _ := s.Generated()
-	secrets := []string{"known-storage-secret", "known-mail-pass", "known-claim-token", "another-secret", "unlisted-pass", "unlisted-key", "unlisted-bearer", "AKIAABCDEFGHIJKLMNOP", "BEGIN PRIVATE KEY"}
+	secrets := []string{"known-storage-secret", "known-mail-pass", "known-admin-password", "another-secret", "unlisted-pass", "unlisted-key", "unlisted-bearer", "AKIAABCDEFGHIJKLMNOP", "BEGIN PRIVATE KEY"}
 	for _, v := range g {
 		secrets = append(secrets, v)
 	}

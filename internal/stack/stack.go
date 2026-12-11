@@ -115,7 +115,7 @@ type Secrets map[string]string
 var providedNames = map[string]bool{
 	"database_password": true, "storage_access_key": true, "storage_secret_key": true,
 	"email_password": true, "maps_google_key": true,
-	"backup_access_key": true, "backup_secret_key": true, "claim_token": true,
+	"backup_access_key": true, "backup_secret_key": true, "admin_password": true,
 }
 
 func randHex(n int) (string, error) {
@@ -231,6 +231,19 @@ func (s *Stack) SetProvided(vals Secrets) error {
 	return WriteEnv(filepath.Join(s.secretsDir(), "provided.env"), p)
 }
 
+// ForgetProvided removes provided secrets that are no longer needed, such as the first account's
+// password once the account exists.
+func (s *Stack) ForgetProvided(names ...string) error {
+	p, err := s.Provided()
+	if err != nil {
+		return err
+	}
+	for _, k := range names {
+		delete(p, k)
+	}
+	return WriteEnv(filepath.Join(s.secretsDir(), "provided.env"), p)
+}
+
 func withPort(host string, port int) string {
 	if port == 443 || port == 0 {
 		return host
@@ -269,7 +282,6 @@ func appEnv(c config.Config, g, p Secrets) Secrets {
 		"SOCKETCLUSTER_AUTH_KEY": g["socket_key"], "SOCKETCLUSTER_PUBLISH_URL": "http://socket:8001",
 		"SOCKETCLUSTER_ORIGIN": consoleURL, "REGISTRY_HOST": "https://registry.fleetbase.io",
 		"REGISTRY_PREINSTALLED_EXTENSIONS": "true", "TELEMETRY_DISABLED": telemetryOff,
-		"ONBOARD_ALLOW_REGISTRATION": "false", "ONBOARD_CLAIM_TOKEN": p["claim_token"],
 		"OSRM_HOST":   "https://router.project-osrm.org",
 		"MAIL_MAILER": "log", "MAIL_FROM_ADDRESS": "hello@" + c.Domain.Console, "MAIL_FROM_NAME": "Fleetbase",
 	}
@@ -443,6 +455,16 @@ func (s *Stack) Compose(ctx context.Context, version string, args ...string) (sy
 	}
 	full := append([]string{"compose", "-f", filepath.Join(dir, "compose.yml"), "--env-file", filepath.Join(dir, "stack.env")}, args...)
 	return s.Run.Run(ctx, sys.Cmd{Name: "docker", Args: full, Dir: dir})
+}
+
+// ComposeIn is Compose with stdin, for a secret that mustn't appear in the process list.
+func (s *Stack) ComposeIn(ctx context.Context, version string, stdin io.Reader, args ...string) (sys.Result, error) {
+	dir, err := filepath.Abs(s.VersionDir(version))
+	if err != nil {
+		return sys.Result{}, err
+	}
+	full := append([]string{"compose", "-f", filepath.Join(dir, "compose.yml"), "--env-file", filepath.Join(dir, "stack.env")}, args...)
+	return s.Run.Run(ctx, sys.Cmd{Name: "docker", Args: full, Dir: dir, Stdin: stdin})
 }
 
 // ComposeOut is Compose with stdout sent to w, for a dump too large to hold in memory.

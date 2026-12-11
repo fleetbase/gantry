@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/http"
 	"os"
@@ -47,6 +48,8 @@ type Options struct {
 	Config  config.Config
 	Version string // empty for the latest release
 	Sealed  string // sealed secrets from the browser
+	// AdminPassword is the first account's password, typed at the command line. The web flow seals it.
+	AdminPassword string
 
 	// For a release, Fetcher is used. For a local stack (development and CI), set StackFS and
 	// DevImages, which skips signature checks and so is only reachable from the command line.
@@ -116,15 +119,13 @@ func (in *Installer) baseURL() string {
 	return base
 }
 
-// SetupLink is where the first account gets created. It holds the claim token, so it's only for the
-// terminal of whoever ran the install: events go to the hosted app, so they never carry it. In the
-// web flow the browser made the token and sealed it, so it already has this link.
+// SetupLink is where to go once the install is done: the console's sign-in when the first account
+// was created during the install, or the sign-up page when it wasn't.
 func (in *Installer) SetupLink() string {
-	p, err := in.Stack.Provided()
-	if err != nil || p["claim_token"] == "" {
+	if in.Opts.Config.Admin != nil && in.Opts.FromBackup == "" {
 		return in.baseURL()
 	}
-	return in.baseURL() + "/onboard?claim=" + p["claim_token"]
+	return in.baseURL() + "/onboard"
 }
 
 func (in *Installer) openJournal() (*journal.Journal, error) {
@@ -178,19 +179,8 @@ func (in *Installer) prepare(ctx context.Context, j *journal.Journal) error {
 			return failure.Wrap(failure.Internal, "couldn't open the sealed settings", err)
 		}
 	}
-	// The first account needs this token, so whoever finds a new server first can't take it.
-	p, err := in.Stack.Provided()
-	if err != nil {
+	if err := in.checkAdmin(); err != nil {
 		return err
-	}
-	if p["claim_token"] == "" {
-		tok, err := stack.NewToken()
-		if err != nil {
-			return err
-		}
-		if err := in.Stack.SetProvided(stack.Secrets{"claim_token": tok}); err != nil {
-			return err
-		}
 	}
 	if err := config.Save(in.Opts.Home, in.Opts.Config); err != nil {
 		return err
@@ -362,7 +352,93 @@ func (in *Installer) database(ctx context.Context, j *journal.Journal) error {
 	if _, err := in.Stack.Compose(ctx, j.Values["version"], "exec", "-T", "application", "./deploy.sh"); err != nil {
 		return failure.Wrap(failure.DeployFailed, "setting up the database failed", err)
 	}
+	if in.Opts.Config.Admin != nil && in.Opts.FromBackup == "" {
+		return in.createAdmin(ctx, j.Values["version"])
+	}
 	return nil
+}
+
+const adminFix = "Check the first account's name, email and organization, and the email settings, then retry. Or take the first account out of the settings and create it on the sign-up page."
+
+// checkAdmin keeps the first account's password with the other provided secrets until the account
+// exists, and stops a first account nobody could sign in to before anything is installed.
+func (in *Installer) checkAdmin() error {
+	if in.Opts.AdminPassword != "" {
+		if err := in.Stack.SetProvided(stack.Secrets{"admin_password": in.Opts.AdminPassword}); err != nil {
+			return err
+		}
+	}
+	if in.Opts.Config.Admin == nil || in.Opts.FromBackup != "" {
+		return nil
+	}
+	p, err := in.Stack.Provided()
+	if err != nil {
+		return err
+	}
+	if pw := p["admin_password"]; pw != "" {
+		if err := config.ValidAdminPassword(pw); err != nil {
+			return failure.New(failure.AdminCreate, "the first account's password won't be accepted: "+err.Error()).WithFix("Choose a stronger password, then start the install again.")
+		}
+		return nil
+	}
+	if in.Opts.Config.Email.Mode == "none" {
+		return failure.New(failure.AdminCreate, "the first account has no password, and email isn't set up to send a link to set one").
+			WithFix("Give the first account a password, or set up email, then start the install again.")
+	}
+	return nil
+}
+
+// createAdmin makes the first organization and its administrator. The password goes on stdin, and is
+// forgotten once the account exists. With email set up, the administrator gets a sign-in link, or a
+// link to set their password when none was given. Retrying is safe: the same admin counts as done.
+func (in *Installer) createAdmin(ctx context.Context, version string) error {
+	a := in.Opts.Config.Admin
+	p, err := in.Stack.Provided()
+	if err != nil {
+		return err
+	}
+	args := []string{"exec", "-T", "application", "php", "artisan", "fleetbase:create-admin", "--no-interaction",
+		"--name=" + a.Name, "--email=" + a.Email, "--organization=" + a.Organization}
+	var stdin io.Reader
+	if pw := p["admin_password"]; pw != "" {
+		args = append(args, "--password-stdin")
+		stdin = strings.NewReader(pw + "\n")
+	}
+	if in.Opts.Config.Email.Mode != "none" {
+		args = append(args, "--notify")
+	}
+	if tz := in.Opts.Config.Backups.Timezone; tz != "" {
+		args = append(args, "--timezone="+tz)
+	}
+	res, err := in.Stack.ComposeIn(ctx, version, stdin, args...)
+	if err != nil {
+		out := res.Stdout + "\n" + res.Stderr
+		if strings.Contains(out+err.Error(), "is not defined") {
+			return failure.Wrap(failure.AdminCreate, "this Fleetbase version can't create the first account during the install", err).
+				WithFix("Install v0.9.6 or newer, or take the first account out of the settings and create it on the sign-up page.")
+		}
+		msg := "couldn't create the first account"
+		if said := lastLines(out, 3); said != "" {
+			msg += ": " + said
+		}
+		return failure.Wrap(failure.AdminCreate, msg, err).WithFix(adminFix)
+	}
+	in.Events.Logf(StepDatabase, "created %s as the administrator of %s", a.Email, a.Organization)
+	return in.Stack.ForgetProvided("admin_password")
+}
+
+// lastLines is the end of a command's output, for a failure message.
+func lastLines(s string, n int) string {
+	var lines []string
+	for _, l := range strings.Split(s, "\n") {
+		if l = strings.TrimSpace(l); l != "" {
+			lines = append(lines, l)
+		}
+	}
+	if len(lines) > n {
+		lines = lines[len(lines)-n:]
+	}
+	return strings.Join(lines, " ")
 }
 
 func (in *Installer) certificate(ctx context.Context) error {

@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"unicode"
 
 	"gopkg.in/yaml.v3"
 
@@ -29,6 +30,16 @@ type Config struct {
 	Backups   Backups   `yaml:"backups" json:"backups"`
 	Telemetry Telemetry `yaml:"telemetry" json:"telemetry"`
 	Agent     Agent     `yaml:"agent" json:"agent"`
+	Admin     *Admin    `yaml:"admin,omitempty" json:"admin,omitempty"`
+}
+
+// Admin is the first account, created at the end of the install so the sign-up page is never left
+// open to whoever finds the server first. Its password is a sealed secret, admin_password, kept only
+// until the account exists. Without an Admin, the first person to open the console signs up.
+type Admin struct {
+	Name         string `yaml:"name" json:"name"`
+	Email        string `yaml:"email" json:"email"`
+	Organization string `yaml:"organization" json:"organization"`
 }
 
 // Domain is F01.
@@ -216,6 +227,9 @@ func (c Config) Validate() error {
 			return err
 		}
 	}
+	if err := c.Admin.validate(); err != nil {
+		return err
+	}
 	if c.Database.Mode == "external" && (c.Database.Host == "" || c.Database.Name == "" || c.Database.User == "") {
 		return fmt.Errorf("an external database needs a host, name and user")
 	}
@@ -233,6 +247,63 @@ func (c Config) Validate() error {
 	}
 	if !regexp.MustCompile(`^([01][0-9]|2[0-3]):[0-5][0-9]$`).MatchString(c.Backups.At) {
 		return fmt.Errorf("backups.at must be HH:MM (got %q)", c.Backups.At)
+	}
+	return nil
+}
+
+var emailAddress = regexp.MustCompile(`^[^@\s]+@[^@\s]+\.[^@\s]+$`)
+
+// ValidateAdmin checks only the first account, for an installer asking about it.
+func (c Config) ValidateAdmin() error { return c.Admin.validate() }
+
+// validate matches what fleetbase:create-admin accepts, so a mistake shows before the install starts.
+func (a *Admin) validate() error {
+	if a == nil {
+		return nil
+	}
+	for _, f := range []struct {
+		name, v  string
+		min, max int
+	}{{"admin.name", a.Name, 2, 50}, {"admin.organization", a.Organization, 4, 100}} {
+		n := len([]rune(strings.TrimSpace(f.v)))
+		if n < f.min || n > f.max {
+			return fmt.Errorf("%s must be %d to %d characters", f.name, f.min, f.max)
+		}
+		if strings.ContainsFunc(f.v, unicode.IsControl) {
+			return fmt.Errorf("%s can't contain control characters", f.name)
+		}
+	}
+	if !emailAddress.MatchString(a.Email) {
+		return fmt.Errorf("admin.email must be an email address (got %q)", a.Email)
+	}
+	return nil
+}
+
+// ValidAdminPassword matches the password rules of fleetbase:create-admin and the sign-up page: at
+// least 8 characters, with upper and lower case letters, a number and a symbol.
+func ValidAdminPassword(pw string) error {
+	var upper, lower, digit, symbol bool
+	for _, r := range pw {
+		switch {
+		case unicode.IsUpper(r):
+			upper = true
+		case unicode.IsLower(r):
+			lower = true
+		case unicode.IsDigit(r):
+			digit = true
+		case !unicode.IsSpace(r):
+			symbol = true
+		}
+	}
+	switch {
+	case len([]rune(pw)) < 8:
+		return fmt.Errorf("the password needs at least 8 characters")
+	case !upper || !lower:
+		return fmt.Errorf("the password needs both uppercase and lowercase letters")
+	case !digit:
+		return fmt.Errorf("the password needs at least 1 number")
+	case !symbol:
+		return fmt.Errorf("the password needs at least 1 symbol")
 	}
 	return nil
 }

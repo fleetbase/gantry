@@ -197,6 +197,12 @@ func cmdInstall(ctx context.Context, args []string) error {
 	devAPI := c.fs.String("dev-api-image", "", "API image for --dev-stack")
 	devConsole := c.fs.String("dev-console-image", "", "console image for --dev-stack")
 	devSocket := c.fs.String("dev-socket-image", "", "socket image for --dev-stack")
+	var admin adminInput
+	c.fs.StringVar(&admin.name, "admin-name", "", "first account: your full name (asked at a terminal when left out)")
+	c.fs.StringVar(&admin.email, "admin-email", "", "first account: the email you sign in with")
+	c.fs.StringVar(&admin.organization, "organization", "", "first account: your organization's name")
+	c.fs.BoolVar(&admin.passwordStdin, "admin-password-stdin", false, "first account: read its password from standard input")
+	c.fs.BoolVar(&admin.skip, "no-admin", false, "don't create the first account: the first person to open Fleetbase signs up")
 	c.fs.Parse(args)
 	e := c.engine()
 
@@ -221,6 +227,12 @@ func cmdInstall(ctx context.Context, args []string) error {
 			cfg.Domain.HTTPPort, cfg.Domain.HTTPSPort = *httpPort, *httpsPort
 			cfg.Telemetry.Enabled = *telemetry
 		}
+		var adminPassword string
+		if *fromBackup == "" && cfg.Admin == nil {
+			if cfg.Admin, adminPassword, err = firstAdmin(admin, cfg.Email.Mode != "none", isTerminal(), terminalPrompter()); err != nil {
+				return err
+			}
+		}
 		if err := cfg.Validate(); err != nil {
 			return err
 		}
@@ -229,7 +241,7 @@ func cmdInstall(ctx context.Context, args []string) error {
 				return err
 			}
 		}
-		opts := install.Options{Config: cfg, Version: *version, Sealed: *sealed, FromBackup: *fromBackup}
+		opts := install.Options{Config: cfg, Version: *version, Sealed: *sealed, FromBackup: *fromBackup, AdminPassword: adminPassword}
 		if *fromBackup != "" {
 			if _, err := backup.ReadFolder(*fromBackup); err != nil {
 				return err
@@ -244,7 +256,12 @@ func cmdInstall(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	fmt.Printf("\nCreate your account: %s\nThat link only works until the first account exists. Keep %s safe: it holds your keys, and backups leave it out on purpose.\n", link, filepath.Join(*c.home, "secrets"))
+	if strings.HasSuffix(link, "/onboard") {
+		fmt.Printf("\nCreate your account: %s\nThe first person to open that page becomes the administrator, so do it now.", link)
+	} else {
+		fmt.Printf("\nSign in: %s", link)
+	}
+	fmt.Printf("\nKeep %s safe: it holds your keys, and backups leave it out on purpose.\n", filepath.Join(*c.home, "secrets"))
 	return nil
 }
 
