@@ -208,3 +208,29 @@ func TestAServiceThatNeverComesUpFailsWithItsName(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// Settings from the hosted app arrive without ports. The proxy must still go on 80 and 443, or no certificate.
+func TestSettingsWithoutPortsStillPublish80And443(t *testing.T) {
+	r := &fakeRunner{}
+	c := config.Config{Schema: 1, Domain: config.Domain{Console: "fleet.example.com", TLS: "internal"}}
+	c.Database.Mode, c.Storage.Mode, c.Email.Mode, c.Maps.Mode = "bundled", "local", "none", "public"
+	c.Backups = config.Defaults("fleet.example.com").Backups
+	in := New(Options{
+		Home: t.TempDir(), Config: c, Version: "v0.7.76",
+		StackFS: fstest.MapFS{"compose.yml": {Data: []byte("services: {}\n")}},
+	}, r, events.New("", events.Func(func(events.Event) {})))
+	in.Verify = func(context.Context, config.Config, string) error { return nil }
+	in.Stack.ReadyEvery = time.Millisecond
+	if err := in.Execute(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(filepath.Join(in.Stack.VersionDir("v0.7.76"), "stack.env"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"HTTP_PORT=80\n", "HTTPS_PORT=443\n", "API_DOMAIN=api.fleet.example.com\n"} {
+		if !strings.Contains(string(b), want) {
+			t.Fatalf("stack.env lacks %q:\n%s", want, b)
+		}
+	}
+}

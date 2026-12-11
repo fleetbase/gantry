@@ -125,13 +125,13 @@ func Load(home string) (Config, error) {
 	if err := yaml.Unmarshal(b, &c); err != nil {
 		return Config{}, fmt.Errorf("config.yml: %w", err)
 	}
-	c.fill()
+	c.Fill()
 	return c, c.Validate()
 }
 
 // Save writes config.yml.
 func Save(home string, c Config) error {
-	c.fill()
+	c.Fill()
 	if err := c.Validate(); err != nil {
 		return err
 	}
@@ -142,7 +142,9 @@ func Save(home string, c Config) error {
 	return sys.WriteFile(Path(home), b, 0o644)
 }
 
-func (c *Config) fill() {
+// Fill sets the defaults for anything left out: the API domain, TLS, and ports 80 and 443. Settings sent by the
+// hosted app leave ports out, so call it on any config that didn't come from Load.
+func (c *Config) Fill() {
 	if c.Schema == 0 {
 		c.Schema = 1
 	}
