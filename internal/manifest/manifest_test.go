@@ -30,6 +30,7 @@ steps:
 images:
   api: fleetbase/fleetbase-api@sha256:` + "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" + `
   console: fleetbase/fleetbase-console@sha256:` + "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" + `
+  console_builder: fleetbase/fleetbase-console-builder@sha256:` + "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee" + `
   socket: fleetbase/fleetbase-socket@sha256:` + "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc" + `
 stack: { url: "https://example.com/stack.tar.gz", sha256: ` + "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd" + ` }
 `

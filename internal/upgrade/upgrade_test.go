@@ -131,6 +131,19 @@ func TestHappyPath(t *testing.T) {
 	if len(all) != 1 || all[0].Reason != "pre-upgrade" {
 		t.Fatalf("%+v", all)
 	}
+	// The console is built on the server, after pulling the rest and before anything stops.
+	pulled, built := -1, -1
+	for i, c := range w.calls {
+		if strings.Contains(c, "pull --quiet --ignore-buildable") {
+			pulled = i
+		}
+		if strings.Contains(c, "build console") {
+			built = i
+		}
+	}
+	if pulled < 0 || built < pulled {
+		t.Fatalf("pull at %d, console build at %d: %v", pulled, built, w.calls)
+	}
 }
 
 // Failure injection, as Phase 3 lists it.

@@ -242,7 +242,7 @@ func (in *Installer) resolveStack(ctx context.Context, j *journal.Journal) (stri
 	if err := sys.WriteFile(filepath.Join(dir, "manifest.yml.sig"), sig, 0o644); err != nil {
 		return "", stack.Images{}, err
 	}
-	return m.Version, stack.Images{API: m.Images.API, Console: m.Images.Console, Socket: m.Images.Socket}, nil
+	return m.Version, stack.Images{API: m.Images.API, Console: m.Images.Console, ConsoleBuilder: m.Images.ConsoleBuilder, Socket: m.Images.Socket}, nil
 }
 
 func (in *Installer) docker(ctx context.Context) error {
@@ -326,7 +326,8 @@ func (in *Installer) images(ctx context.Context, j *journal.Journal) error {
 		}
 		return failure.Wrap(failure.PullFailed, "couldn't download Fleetbase", err)
 	}
-	return nil
+	in.Events.Logf(StepImages, "building the console for %s", in.Opts.Config.Domain.API)
+	return in.Stack.BuildConsole(ctx, j.Values["version"])
 }
 
 func (in *Installer) start(ctx context.Context, j *journal.Journal) error {

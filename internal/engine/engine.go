@@ -314,6 +314,17 @@ func (e *Engine) ApplyConfig(ctx context.Context, c config.Config, sealed string
 	if v == "" {
 		return nil
 	}
+	// The addresses are in stack.env and built into the console, so both follow the new settings.
+	img, err := s.VersionImages(v)
+	if err != nil {
+		return err
+	}
+	if err := s.RenderVersion(c, v, img); err != nil {
+		return err
+	}
+	if err := s.BuildConsole(ctx, v); err != nil {
+		return err
+	}
 	if err := s.Up(ctx, v); err != nil {
 		return failure.Wrap(failure.StartFailed, "Fleetbase didn't restart with the new settings", err)
 	}

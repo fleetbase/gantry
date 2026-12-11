@@ -10,7 +10,7 @@ import (
 const fromReleaseScript = `schema: 1
 version: v0.7.76
 min_from: v0.7.76
-engine_min: 1.0.0
+engine_min: 1.1.0
 risk: safe
 stop: false
 migrations: true
@@ -20,6 +20,7 @@ steps: []
 images:
   api: fleetbase/fleetbase-api@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
   console: fleetbase/fleetbase-console@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+  console_builder: fleetbase/fleetbase-console-builder@sha256:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee
   socket: fleetbase/fleetbase-socket@sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
 stack:
   url: https://example.com/stack.tar.gz

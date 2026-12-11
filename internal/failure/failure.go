@@ -37,6 +37,7 @@ const (
 	CertificateFailed  Code = "certificate_failed"
 	DockerInstall      Code = "docker_install_failed"
 	PullFailed         Code = "image_pull_failed"
+	ConsoleBuild       Code = "console_build_failed"
 	StartFailed        Code = "stack_start_failed"
 	DeployFailed       Code = "deploy_failed"
 	VerifyFailed       Code = "verify_failed"
