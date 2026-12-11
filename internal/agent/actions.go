@@ -174,7 +174,6 @@ func (h *Handler) dispatch(ctx context.Context, cmd Command) (any, error) {
 		}
 		// The server decides this one, not whoever sends the settings. It starts on, and gantry automation off ends it.
 		p.Config.Agent = config.Agent{Automation: true}
-		// The link holds the claim token, so it doesn't go back through the gateway.
 		_, err = e.Install(ctx, install.Options{Config: p.Config, Sealed: p.Sealed, Version: p.Version})
 		return nil, err
 

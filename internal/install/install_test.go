@@ -3,6 +3,7 @@ package install
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,12 +20,17 @@ import (
 
 type fakeRunner struct {
 	calls []string
+	stdin []string
 	fail  func(string) error
 }
 
 func (f *fakeRunner) Run(_ context.Context, c sys.Cmd) (sys.Result, error) {
 	s := c.String()
 	f.calls = append(f.calls, s)
+	if c.Stdin != nil {
+		b, _ := io.ReadAll(c.Stdin)
+		f.stdin = append(f.stdin, string(b))
+	}
 	if f.fail != nil {
 		if err := f.fail(s); err != nil {
 			return sys.Result{Code: 1}, err
@@ -87,15 +93,12 @@ func TestFreshInstallRunsEveryStepInOrderAndOpens(t *testing.T) {
 	if r.count("./deploy.sh") != 1 || r.count("build console") != 1 {
 		t.Fatal(r.calls)
 	}
-	p, _ := in.Stack.Provided()
-	if p["claim_token"] == "" {
-		t.Fatal("no claim token")
-	}
 	if last := (*seen)[len(*seen)-1]; last.Kind != events.RunDone {
 		t.Fatalf("%+v", last)
 	}
-	if !strings.Contains(in.SetupLink(), "/onboard?claim="+p["claim_token"]) {
-		t.Fatal(in.SetupLink())
+	// No first account in the settings: the sign-up page is where it gets made.
+	if in.SetupLink() != "https://fleet.example.com/onboard" || r.count("fleetbase:create-admin") != 0 {
+		t.Fatal(in.SetupLink(), r.calls)
 	}
 }
 
@@ -176,8 +179,6 @@ func TestSecretsStayOutOfEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 	g, _ := in.Stack.Generated()
-	p, _ := in.Stack.Provided()
-	g["claim_token"] = p["claim_token"]
 	for _, e := range *seen {
 		for _, v := range g {
 			if strings.Contains(e.Message, v) {
@@ -232,5 +233,90 @@ func TestSettingsWithoutPortsStillPublish80And443(t *testing.T) {
 		if !strings.Contains(string(b), want) {
 			t.Fatalf("stack.env lacks %q:\n%s", want, b)
 		}
+	}
+}
+
+func withAdmin(in *Installer, password string) {
+	in.Opts.Config.Admin = &config.Admin{Name: "Ada Lovelace", Email: "ada@example.com", Organization: "Parcel Co"}
+	in.Opts.AdminPassword = password
+}
+
+func TestFirstAccountIsCreatedWithThePasswordOnStdinThenForgotten(t *testing.T) {
+	r := &fakeRunner{}
+	in, _ := setup(t, r)
+	withAdmin(in, "Str0ng!Pass")
+	if err := in.Execute(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var create string
+	for _, c := range r.calls {
+		if strings.Contains(c, "fleetbase:create-admin") {
+			create = c
+		}
+		if strings.Contains(c, "Str0ng!Pass") {
+			t.Fatalf("password in a command line: %s", c)
+		}
+	}
+	for _, want := range []string{"--name=Ada Lovelace", "--email=ada@example.com", "--organization=Parcel Co", "--password-stdin"} {
+		if !strings.Contains(create, want) {
+			t.Fatalf("%q missing from %s", want, create)
+		}
+	}
+	if strings.Contains(create, "--notify") {
+		t.Fatal("asked for an email with email off:", create)
+	}
+	if len(r.stdin) != 1 || r.stdin[0] != "Str0ng!Pass\n" {
+		t.Fatalf("%q", r.stdin)
+	}
+	if p, _ := in.Stack.Provided(); p["admin_password"] != "" {
+		t.Fatal("the password was kept after the account existed")
+	}
+	if in.SetupLink() != "https://fleet.example.com" {
+		t.Fatal(in.SetupLink())
+	}
+}
+
+func TestFirstAccountWithoutAPasswordGetsALinkByEmail(t *testing.T) {
+	r := &fakeRunner{}
+	in, _ := setup(t, r)
+	withAdmin(in, "")
+	in.Opts.Config.Email = config.Email{Mode: "smtp", Host: "smtp.example.com", Port: 587, From: "fleet@example.com"}
+	if err := in.Execute(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if r.count("--notify") != 1 || r.count("--password-stdin") != 0 {
+		t.Fatal(r.calls)
+	}
+}
+
+func TestFirstAccountNobodyCouldSignInToStopsBeforeAnythingRuns(t *testing.T) {
+	for name, pw := range map[string]string{"no password and no email": "", "weak password": "password"} {
+		r := &fakeRunner{}
+		in, _ := setup(t, r)
+		withAdmin(in, pw)
+		err := in.Execute(context.Background())
+		var fe *failure.Error
+		if !errors.As(err, &fe) || fe.Code != failure.AdminCreate {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if r.count("docker") != 0 {
+			t.Fatalf("%s: ran %v", name, r.calls)
+		}
+	}
+}
+
+func TestAnOlderFleetbaseSaysWhichVersionCanCreateTheAccount(t *testing.T) {
+	r := &fakeRunner{fail: func(c string) error {
+		if strings.Contains(c, "fleetbase:create-admin") {
+			return errors.New(`Command "fleetbase:create-admin" is not defined.`)
+		}
+		return nil
+	}}
+	in, _ := setup(t, r)
+	withAdmin(in, "Str0ng!Pass")
+	err := in.Execute(context.Background())
+	var fe *failure.Error
+	if !errors.As(err, &fe) || fe.Code != failure.AdminCreate || !strings.Contains(fe.Fix, "v0.9.6") {
+		t.Fatalf("%+v", err)
 	}
 }

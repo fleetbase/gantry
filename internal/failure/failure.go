@@ -38,6 +38,7 @@ const (
 	DockerInstall      Code = "docker_install_failed"
 	PullFailed         Code = "image_pull_failed"
 	ConsoleBuild       Code = "console_build_failed"
+	AdminCreate        Code = "admin_create_failed"
 	StartFailed        Code = "stack_start_failed"
 	DeployFailed       Code = "deploy_failed"
 	VerifyFailed       Code = "verify_failed"
@@ -61,7 +62,7 @@ var yours = map[Code]bool{
 	NotEnoughDisk: true, DockerUnavailable: true, PortInUse: true, DNSNotPointing: true,
 	OutboundBlocked: true, DatabaseUnreached: true, DatabaseAuth: true, DatabaseNotEmpty: true,
 	DatabaseFKSetting: true, StorageFailed: true, SMTPFailed: true, CertificateFailed: true,
-	ActionNotAcked: true, AutomationOff: true, ConfirmationNeeded: true,
+	ActionNotAcked: true, AutomationOff: true, ConfirmationNeeded: true, AdminCreate: true,
 }
 
 // OwnerOf returns whose fix a code is. Anything not listed is ours.
