@@ -223,6 +223,9 @@ func (e *Engine) Resume(ctx context.Context) error {
 	case "install":
 		_, err := e.RetryInstall(ctx)
 		return err
+	case "uninstall":
+		// Nothing to carry on at boot: the hosted app asks again, and a new uninstall picks up from here.
+		return nil
 	default:
 		// A restore stopped partway has data in an unknown state. It stays closed for a person.
 		_ = e.stack().Maintenance(true)

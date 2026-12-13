@@ -19,6 +19,7 @@
     "support.send": { "params": ["confirmation"] },
     "agent.rotate": { "params": [] },
     "agent.disconnect": { "params": [] },
-    "engine.update": { "params": [] }
+    "engine.update": { "params": [] },
+    "fleetbase.uninstall": { "params": ["removeData"] }
   }
 }
