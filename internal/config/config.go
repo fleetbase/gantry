@@ -79,12 +79,26 @@ type Email struct {
 	Domain   string `yaml:"domain,omitempty" json:"domain,omitempty"` // Mailgun's sending domain
 }
 
-// Maps is F05. A Google key is in secrets/.
+// Maps is F05. The Google Maps key, and keys for routing servers of your own, are in secrets/.
+//
+// Routing and route optimization run on Valhalla and VROOM whichever map is shown. Service "hosted"
+// (the default, also when empty) uses Fleetbase Hosted Routing: once the first account exists the
+// install registers for its free key with that account's email. Service "own" points Fleetbase at
+// your own Valhalla and VROOM servers.
+//
+// Mode, Tiles and Routing are from before: mode "own" with a Routing address set OSRM, and is still
+// honoured for configs that have it.
 type Maps struct {
-	Mode    string `yaml:"mode" json:"mode"` // public, google, own
-	Tiles   string `yaml:"tiles,omitempty" json:"tiles,omitempty"`
-	Routing string `yaml:"routing,omitempty" json:"routing,omitempty"`
+	Mode     string `yaml:"mode" json:"mode"` // public, google, own
+	Tiles    string `yaml:"tiles,omitempty" json:"tiles,omitempty"`
+	Routing  string `yaml:"routing,omitempty" json:"routing,omitempty"`
+	Service  string `yaml:"service,omitempty" json:"service,omitempty"` // hosted (default), own
+	Valhalla string `yaml:"valhalla,omitempty" json:"valhalla,omitempty"`
+	Vroom    string `yaml:"vroom,omitempty" json:"vroom,omitempty"`
 }
+
+// OwnRouting is true when routing goes to the customer's own Valhalla and VROOM servers.
+func (m Maps) OwnRouting() bool { return m.Service == "own" }
 
 // Backups is F06. Keys are in secrets/.
 type Backups struct {
@@ -117,7 +131,7 @@ func Defaults(domain string) Config {
 		Database: Database{Mode: "bundled"},
 		Storage:  Storage{Mode: "local"},
 		Email:    Email{Mode: "none"},
-		Maps:     Maps{Mode: "public"},
+		Maps:     Maps{Mode: "public", Service: "hosted"},
 		Backups:  Backups{Every: "24h", At: "02:00", KeepDays: 14, Mode: "local"},
 		Agent:    Agent{Automation: true},
 	}
@@ -208,6 +222,7 @@ func (c Config) Validate() error {
 		oneOf("storage.mode", c.Storage.Mode, "local", "s3"),
 		oneOf("email.mode", c.Email.Mode, "none", "smtp", "postmark", "ses", "mailgun", "sendgrid", "resend"),
 		oneOf("maps.mode", c.Maps.Mode, "public", "google", "own"),
+		oneOf("maps.service", c.Maps.Service, "", "hosted", "own"),
 		oneOf("backups.mode", c.Backups.Mode, "local", "s3"),
 		oneOf("backups.every", c.Backups.Every, "6h", "24h", "168h"),
 	}
@@ -221,11 +236,15 @@ func (c Config) Validate() error {
 		{"storage.bucket", c.Storage.Bucket}, {"storage.region", c.Storage.Region}, {"storage.endpoint", c.Storage.Endpoint},
 		{"email.host", c.Email.Host}, {"email.user", c.Email.User}, {"email.from", c.Email.From}, {"email.domain", c.Email.Domain},
 		{"maps.tiles", c.Maps.Tiles}, {"maps.routing", c.Maps.Routing},
+		{"maps.valhalla", c.Maps.Valhalla}, {"maps.vroom", c.Maps.Vroom},
 		{"backups.bucket", c.Backups.Bucket}, {"backups.region", c.Backups.Region}, {"backups.endpoint", c.Backups.Endpoint},
 	} {
 		if err := safe(f.name, f.v); err != nil {
 			return err
 		}
+	}
+	if c.Maps.OwnRouting() && (c.Maps.Valhalla == "" || c.Maps.Vroom == "") {
+		return fmt.Errorf("maps.service own needs both maps.valhalla and maps.vroom")
 	}
 	if err := c.Admin.validate(); err != nil {
 		return err

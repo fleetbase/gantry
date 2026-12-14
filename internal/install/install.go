@@ -353,9 +353,35 @@ func (in *Installer) database(ctx context.Context, j *journal.Journal) error {
 		return failure.Wrap(failure.DeployFailed, "setting up the database failed", err)
 	}
 	if in.Opts.Config.Admin != nil && in.Opts.FromBackup == "" {
-		return in.createAdmin(ctx, j.Values["version"])
+		if err := in.createAdmin(ctx, j.Values["version"]); err != nil {
+			return err
+		}
+		in.registerRouting(ctx, j.Values["version"])
 	}
 	return nil
+}
+
+// registerRouting gets this install its free Fleetbase Hosted Routing key (Valhalla routing and VROOM
+// optimization), registered to the first account's email, the same as ticking it during Fleetbase's
+// own onboarding. It never fails the install: Fleetbase works without it, and an admin can register
+// later in Admin → Fleet-Ops → Routing or with `php artisan routing:register`. Registering again is
+// safe, since Fleetbase skips an install that already has its key.
+func (in *Installer) registerRouting(ctx context.Context, version string) {
+	c := in.Opts.Config
+	if c.Maps.OwnRouting() || c.Admin == nil {
+		return
+	}
+	res, err := in.Stack.Compose(ctx, version, "exec", "-T", "application", "php", "artisan", "routing:register",
+		"--no-interaction", "--email="+c.Admin.Email, "--domain=https://"+c.Domain.Console)
+	if err != nil {
+		said := lastLines(res.Stdout+"\n"+res.Stderr, 2)
+		if said == "" {
+			said = err.Error()
+		}
+		in.Events.Logf(StepDatabase, "couldn't get the free hosted routing key (%s); an admin can register later in Admin → Fleet-Ops → Routing", said)
+		return
+	}
+	in.Events.Logf(StepDatabase, "registered for Fleetbase Hosted Routing as %s; confirm the email Fleetbase sends to turn on route optimization", c.Admin.Email)
 }
 
 const adminFix = "Check the first account's name, email and organization, and the email settings, then retry. Or take the first account out of the settings and create it on the sign-up page."
