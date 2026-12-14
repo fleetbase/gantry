@@ -19,7 +19,8 @@ jobs:
       - uses: goreleaser/goreleaser-action@v6
         with:
           version: '~> v2'
-          args: release --clean
+          # RELEASE.md is the release's notes, the same file release-tag.yml checks names this version.
+          args: release --clean --release-notes RELEASE.md
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GANTRY_RELEASE_KEY_CURRENT: ${{ vars.GANTRY_RELEASE_KEY_CURRENT }}

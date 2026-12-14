@@ -1,0 +1,46 @@
+name: Release Tag
+
+# Merging a release branch (release/v1.2.1) into main tags v1.2.1, and the tag runs
+# release.yml, which builds, signs and publishes the engine. Nobody tags by hand.
+#
+# The tag is pushed by the shared workflow in fleetbase/fleetbase with the org secret
+# _GITHUB_AUTH_TOKEN: a tag pushed with GITHUB_TOKEN starts no workflows, so nothing would
+# be released. The version comes from the branch name and must be on RELEASE.md's first
+# line. The engine has no manifest to check: its version is stamped from the tag at build.
+#
+# workflow_dispatch is the recovery path, for when a fix to RELEASE.md landed after the merge.
+
+on:
+  pull_request:
+    types: [closed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to tag, e.g. 1.2.1. Recovery only: a normal release reads it from the branch.'
+        required: true
+permissions:
+  contents: read
+
+jobs:
+  # The shared workflow only warns when the token is missing. Here that would mean a merged
+  # release that never ships, so fail red instead.
+  token:
+    if: github.event_name == 'workflow_dispatch' ||
+      (github.event.pull_request.merged == true && startsWith(github.event.pull_request.head.ref, 'release/v'))
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          TOKEN: ${{ secrets._GITHUB_AUTH_TOKEN }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::error::_GITHUB_AUTH_TOKEN isn't available to this repo, so the release can't be tagged. Give fleetbase/gantry access to the org secret, then run this workflow by hand with the version."
+            exit 1
+          fi
+  tag:
+    needs: token
+    uses: fleetbase/fleetbase/.github/workflows/release-tag.yml@main
+    with:
+      version-files: ''
+      version: ${{ github.event.inputs.version || '' }}
+    secrets: inherit
