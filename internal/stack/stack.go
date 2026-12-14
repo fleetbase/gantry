@@ -114,7 +114,7 @@ type Secrets map[string]string
 // arbitrary environment variables in the containers.
 var providedNames = map[string]bool{
 	"database_password": true, "storage_access_key": true, "storage_secret_key": true,
-	"email_password": true, "maps_google_key": true,
+	"email_password": true, "maps_google_key": true, "valhalla_key": true, "vroom_key": true,
 	"backup_access_key": true, "backup_secret_key": true, "admin_password": true,
 }
 
@@ -282,7 +282,6 @@ func appEnv(c config.Config, g, p Secrets) Secrets {
 		"SOCKETCLUSTER_AUTH_KEY": g["socket_key"], "SOCKETCLUSTER_PUBLISH_URL": "http://socket:8001",
 		"SOCKETCLUSTER_ORIGIN": consoleURL, "REGISTRY_HOST": "https://registry.fleetbase.io",
 		"REGISTRY_PREINSTALLED_EXTENSIONS": "true", "TELEMETRY_DISABLED": telemetryOff,
-		"OSRM_HOST":   "https://router.project-osrm.org",
 		"MAIL_MAILER": "log", "MAIL_FROM_ADDRESS": "hello@" + c.Domain.Console, "MAIL_FROM_NAME": "Fleetbase",
 	}
 	if c.Storage.Mode == "s3" {
@@ -325,13 +324,24 @@ func appEnv(c config.Config, g, p Secrets) Secrets {
 			env["RESEND_KEY"] = p["email_password"]
 		}
 	}
-	switch c.Maps.Mode {
-	case "google":
-		env["GOOGLE_MAPS_API_KEY"] = p["maps_google_key"]
-	case "own":
-		if c.Maps.Routing != "" {
-			env["OSRM_HOST"] = c.Maps.Routing
+	// Google does address search and reverse geocoding whichever map is shown, so the key goes in
+	// whenever there is one. OSRM isn't set: Fleetbase routes with Valhalla, and treats the public
+	// OSRM demo server as not configured anyway.
+	if k := p["maps_google_key"]; k != "" {
+		env["GOOGLE_MAPS_API_KEY"] = k
+	}
+	switch {
+	case c.Maps.OwnRouting():
+		env["VALHALLA_HOST"] = c.Maps.Valhalla
+		env["VROOM_HOST"] = c.Maps.Vroom
+		if k := p["valhalla_key"]; k != "" {
+			env["VALHALLA_API_KEY"] = k
 		}
+		if k := p["vroom_key"]; k != "" {
+			env["VROOM_API_KEY"] = k
+		}
+	case c.Maps.Mode == "own" && c.Maps.Routing != "":
+		env["OSRM_HOST"] = c.Maps.Routing
 	}
 	return env
 }

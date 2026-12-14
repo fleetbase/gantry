@@ -320,3 +320,50 @@ func TestAnOlderFleetbaseSaysWhichVersionCanCreateTheAccount(t *testing.T) {
 		t.Fatalf("%+v", err)
 	}
 }
+
+func TestFirstAccountGetsTheFreeHostedRoutingKey(t *testing.T) {
+	r := &fakeRunner{}
+	in, _ := setup(t, r)
+	withAdmin(in, "Str0ng!Pass")
+	if err := in.Execute(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var register string
+	for _, c := range r.calls {
+		if strings.Contains(c, "routing:register") {
+			register = c
+		}
+	}
+	for _, want := range []string{"--email=ada@example.com", "--domain=https://fleet.example.com"} {
+		if !strings.Contains(register, want) {
+			t.Fatalf("%q missing from %q", want, register)
+		}
+	}
+}
+
+func TestHostedRoutingThatCantRegisterDoesntFailTheInstall(t *testing.T) {
+	r := &fakeRunner{fail: func(c string) error {
+		if strings.Contains(c, "routing:register") {
+			return errors.New("exit status 1")
+		}
+		return nil
+	}}
+	in, _ := setup(t, r)
+	withAdmin(in, "Str0ng!Pass")
+	if err := in.Execute(context.Background()); err != nil {
+		t.Fatal("a failed routing registration failed the install:", err)
+	}
+}
+
+func TestOwnRoutingServersSkipHostedRouting(t *testing.T) {
+	r := &fakeRunner{}
+	in, _ := setup(t, r)
+	withAdmin(in, "Str0ng!Pass")
+	in.Opts.Config.Maps = config.Maps{Mode: "google", Service: "own", Valhalla: "https://valhalla.internal", Vroom: "https://vroom.internal"}
+	if err := in.Execute(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if r.count("routing:register") != 0 {
+		t.Fatal("registered for hosted routing with own servers")
+	}
+}
