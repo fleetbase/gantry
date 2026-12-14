@@ -495,3 +495,20 @@ func (s *Stack) InMaintenance() bool {
 	_, err := os.Stat(filepath.Join(s.Home, "run", "maintenance"))
 	return err == nil
 }
+
+// Down stops and removes the stack's containers, and its named volumes too when volumes is set. Without the current
+// version's files, as after an uninstall that stopped partway, it finds the containers by the compose project's name.
+func (s *Stack) Down(ctx context.Context, volumes bool) error {
+	args := []string{"down", "--remove-orphans"}
+	if volumes {
+		args = append(args, "--volumes")
+	}
+	if v := s.CurrentVersion(); v != "" {
+		if _, err := os.Stat(filepath.Join(s.VersionDir(v), "compose.yml")); err == nil {
+			_, err := s.Compose(ctx, v, args...)
+			return err
+		}
+	}
+	_, err := s.Run.Run(ctx, sys.Cmd{Name: "docker", Args: append([]string{"compose", "-p", project()}, args...)})
+	return err
+}

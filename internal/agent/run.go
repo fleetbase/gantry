@@ -5,12 +5,14 @@ import (
 	"errors"
 	"log"
 	"net/http"
+	"os"
 	"sync"
 	"time"
 
 	"github.com/fleetbase/gantry/internal/config"
 	"github.com/fleetbase/gantry/internal/engine"
 	"github.com/fleetbase/gantry/internal/events"
+	"github.com/fleetbase/gantry/internal/sys"
 )
 
 // Timing, as the protocol says.
@@ -41,7 +43,7 @@ func Run(ctx context.Context, o Options) error {
 	client := &Client{Gateway: id.Gateway, ID: id.ID, Key: key, HTTP: &http.Client{Timeout: longPoll*time.Second + 30*time.Second}}
 	eng := engine.New(o.Home, o.Events)
 	eng.Client = http.DefaultClient
-	h := &Handler{Engine: eng, Client: client, Home: o.Home, Stop: cancel}
+	h := &Handler{Engine: eng, Client: client, Home: o.Home, Stop: cancel, Logf: o.Logger.Printf}
 
 	var wg sync.WaitGroup
 	wg.Add(2)
@@ -71,16 +73,36 @@ func Run(ctx context.Context, o Options) error {
 			// Commands run one at a time in the background, so a long upgrade doesn't stop heartbeats
 			// or the poll loop noticing a new command.
 			go func(cmd Command) {
-				result, err := h.Handle(ctx, cmd)
+				result, then, err := h.Exec(ctx, cmd)
 				if errors.Is(err, ErrDuplicate) {
 					return
 				}
 				o.Spool.Emit(eventWithTime(Result(cmd.ID, result, err)))
+				if then != nil {
+					leave(o, client, eng, then, cancel)
+				}
 			}(cmd)
 		}
 	}
 	wg.Wait()
 	return nil
+}
+
+// leave ends the agent after an uninstall: it sends the result while it still can, lets the uninstall finish, and
+// stops. Under systemd it stops its own unit, because simply exiting would have systemd start it again.
+func leave(o Options, c *Client, eng *engine.Engine, then func(), cancel context.CancelFunc) {
+	ctx, done := context.WithTimeout(context.Background(), 30*time.Second)
+	defer done()
+	if err := o.Spool.Flush(ctx, c); err != nil {
+		o.Logger.Printf("events: %v", err)
+	}
+	then()
+	if os.Getenv("INVOCATION_ID") != "" {
+		if _, err := eng.Run.Run(ctx, sys.Cmd{Name: "systemctl", Args: []string{"--no-block", "stop", "gantry-agent.service"}}); err != nil {
+			o.Logger.Printf("stop: %v", err)
+		}
+	}
+	cancel()
 }
 
 func eventWithTime(e events.Event) events.Event {

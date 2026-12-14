@@ -115,3 +115,38 @@ func DisableAgent(ctx context.Context, run sys.Runner) error {
 	_, err := run.Run(ctx, sys.Cmd{Name: "systemctl", Args: []string{"disable", "--now", "gantry-agent.service"}})
 	return err
 }
+
+// unitNames are every unit Install writes.
+var unitNames = []string{"gantry-agent.service", "gantry-resume.service", "gantry-backup.service", "gantry-backup.timer"}
+
+// RemoveUnits turns off and deletes the units, for leaving Gantry. It doesn't stop the agent, because the agent may be
+// the one running this and still has a result to send: whoever calls this stops it last. Units already gone are
+// skipped, so running it again is safe.
+func RemoveUnits(ctx context.Context, run sys.Runner) error {
+	var present []string
+	for _, name := range unitNames {
+		if _, err := os.Stat(filepath.Join(UnitDir, name)); err == nil {
+			present = append(present, name)
+		}
+	}
+	if len(present) == 0 {
+		return nil
+	}
+	if _, err := run.Run(ctx, sys.Cmd{Name: "systemctl", Args: append([]string{"disable"}, present...)}); err != nil {
+		return err
+	}
+	for _, name := range present {
+		if name == "gantry-backup.timer" {
+			if _, err := run.Run(ctx, sys.Cmd{Name: "systemctl", Args: []string{"stop", name}}); err != nil {
+				return err
+			}
+		}
+	}
+	for _, name := range present {
+		if err := os.Remove(filepath.Join(UnitDir, name)); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+	}
+	_, err := run.Run(ctx, sys.Cmd{Name: "systemctl", Args: []string{"daemon-reload"}})
+	return err
+}

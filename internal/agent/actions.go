@@ -26,6 +26,7 @@ var Actions = []string{
 	"backup.run", "backup.list", "restore.start",
 	"support.collect", "support.send",
 	"agent.rotate", "agent.disconnect", "engine.update",
+	"fleetbase.uninstall",
 }
 
 // Handler runs commands. Work that changes the server runs one at a time.
@@ -34,6 +35,7 @@ type Handler struct {
 	Client *Client
 	Home   string
 	Stop   func() // called when the agent should exit, after disconnecting
+	Logf   func(format string, args ...any)
 
 	mu     sync.Mutex
 	seenMu sync.Mutex
@@ -46,6 +48,7 @@ type Handler struct {
 var changesThisServer = map[string]bool{
 	"config.apply": true, "upgrade.start": true, "upgrade.rollback": true,
 	"restore.start": true, "support.send": true, "engine.update": true,
+	"fleetbase.uninstall": true,
 }
 
 // ErrDuplicate means this command already ran, or is running.
@@ -57,13 +60,20 @@ var ErrUnknownAction = errors.New("that action isn't on the list")
 // Handle runs one command and returns its result. A command ID seen before does nothing, so a retry from the gateway
 // can't run an upgrade twice. Work runs one command at a time.
 func (h *Handler) Handle(ctx context.Context, cmd Command) (any, error) {
+	result, _, err := h.Exec(ctx, cmd)
+	return result, err
+}
+
+// Exec is Handle, also returning what must happen once the result has been delivered, or nil. Only an uninstall has
+// one: the last of the server folder goes once the hosted app has heard it worked, and then the agent stops for good.
+func (h *Handler) Exec(ctx context.Context, cmd Command) (any, func(), error) {
 	h.seenMu.Lock()
 	if h.seen == nil {
 		h.seen = map[string]bool{}
 	}
 	if h.seen[cmd.ID] {
 		h.seenMu.Unlock()
-		return nil, ErrDuplicate
+		return nil, nil, ErrDuplicate
 	}
 	h.seen[cmd.ID] = true
 	h.seenMu.Unlock()
@@ -72,10 +82,36 @@ func (h *Handler) Handle(ctx context.Context, cmd Command) (any, error) {
 	defer h.mu.Unlock()
 	if changesThisServer[cmd.Action] {
 		if c, err := config.Load(h.Home); err == nil && !c.Agent.Automation {
-			return nil, failure.New(failure.AutomationOff, "changes from the hosted app are turned off on this server").WithFix("Run: gantry automation on")
+			return nil, nil, failure.New(failure.AutomationOff, "changes from the hosted app are turned off on this server").WithFix("Run: gantry automation on")
 		}
 	}
-	return h.dispatch(ctx, cmd)
+	if cmd.Action == "fleetbase.uninstall" {
+		return h.uninstall(ctx, cmd)
+	}
+	result, err := h.dispatch(ctx, cmd)
+	return result, nil, err
+}
+
+// uninstall stops Fleetbase and removes what Gantry set up. Its result goes out before the agent stops.
+func (h *Handler) uninstall(ctx context.Context, cmd Command) (any, func(), error) {
+	p, err := param[struct {
+		RemoveData bool `json:"removeData"`
+	}](cmd.Params)
+	if err != nil {
+		return nil, nil, err
+	}
+	res, finish, err := h.Engine.Uninstall(ctx, engine.UninstallOptions{
+		RemoveData: p.RemoveData,
+		Forget:     func() error { return Disconnect(h.Home) },
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+	return res, func() {
+		if err := finish(); err != nil && h.Logf != nil {
+			h.Logf("uninstall: %v", err)
+		}
+	}, nil
 }
 
 func param[T any](raw json.RawMessage) (T, error) {

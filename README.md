@@ -47,8 +47,19 @@ It's an ordinary Docker Compose stack. If you stop using Gantry, Fleetbase keeps
 cd /opt/fleetbase/current && docker compose --env-file stack.env ps
 ```
 
-To leave, run `gantry agent disconnect`, remove the three `gantry-*` systemd units, and delete
+To leave, run `gantry agent disconnect`, remove the `gantry-*` systemd units, and delete
 `/usr/local/bin/gantry`.
+
+Deleting the install in the hosted app does the same from there, with the `fleetbase.uninstall` action
+(engine 1.2.0 and later). It refuses while an upgrade, restore or install is running, and like every
+change it's refused while `gantry automation off` is set. It:
+
+1. stops Fleetbase with `docker compose down`, adding `--volumes` only when you chose to remove your data;
+2. with `removeData`, deletes everything in `/opt/fleetbase`: database, uploaded files, backups, settings
+   and `secrets/`. Without it, all of that stays where it is;
+3. disables and removes the `gantry-*` systemd units and the agent's key, then reports back and stops.
+
+`/usr/local/bin/gantry` stays, since it's what runs the uninstall. Delete it yourself if you like.
 
 ## Safety
 
