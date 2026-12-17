@@ -424,3 +424,98 @@ func TestASlowHealthCheckDoesntStopAnUpgrade(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// withExtensions gives the install an installed extension, and makes the API's extensions:sync rewrite
+// its manifest the way a re-resolve against the new core would.
+func withExtensions(t *testing.T, u *Upgrader) string {
+	t.Helper()
+	manifest := filepath.Join(u.Stack.ExtensionsDir(), "composer.json")
+	if err := os.WriteFile(manifest, []byte(`{"require":{"fleetbase/core-platform":"*","acme/widgets-api":"1.0.0"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return manifest
+}
+
+func indexOf(calls []string, part string) int {
+	for i, c := range calls {
+		if strings.Contains(c, part) {
+			return i
+		}
+	}
+	return -1
+}
+
+func TestInstalledExtensionsAreSyncedBeforeTheMigrations(t *testing.T) {
+	w := &world{db: "data"}
+	u := setup(t, w)
+	withExtensions(t, u)
+	if err := u.Start(context.Background(), dev(), nil); err != nil {
+		t.Fatal(err)
+	}
+	sync, fetch, deploy := indexOf(w.calls, "extensions:sync --no-interaction"), indexOf(w.calls, "registry:fetch-engines"), indexOf(w.calls, "./deploy.sh")
+	if sync < 0 || fetch < sync || deploy < fetch {
+		t.Fatalf("sync at %d, fetch at %d, migrations at %d: %v", sync, fetch, deploy, w.calls)
+	}
+	if strings.Contains(w.calls[sync], "--force") {
+		t.Fatal("an upgrade only re-resolves when core changed", w.calls[sync])
+	}
+	if status(t, u).Values[valExtensions] != yes {
+		t.Fatal("the extensions are copied aside with the backup")
+	}
+}
+
+func TestAnExtensionThatRefusesTheNewVersionRollsBackWithItsExtensions(t *testing.T) {
+	w := &world{db: "original"}
+	u := setup(t, w)
+	manifest := withExtensions(t, u)
+	w.failOn = func(cmd string) error {
+		if strings.Contains(cmd, "extensions:sync") {
+			// Composer had already rewritten the manifest when it hit the conflict.
+			_ = os.WriteFile(manifest, []byte(`{"broken":true}`), 0o644)
+			return errors.New("acme/widgets-api 1.0.0 requires fleetbase/core-api ^1.0")
+		}
+		return nil
+	}
+	err := u.Start(context.Background(), dev(), nil)
+	if failure.CodeOf(err) != failure.ExtensionsFailed {
+		t.Fatal(err)
+	}
+	if status(t, u).Status != RolledBack || u.Stack.CurrentVersion() != "v1.0.0" || u.Stack.InMaintenance() {
+		t.Fatal(status(t, u).Status, u.Stack.CurrentVersion(), u.Stack.InMaintenance())
+	}
+	if b, _ := os.ReadFile(manifest); !strings.Contains(string(b), "acme/widgets-api") {
+		t.Fatalf("the previous version's extensions are put back: %s", b)
+	}
+	if w.db != "original" || indexOf(w.calls, "./deploy.sh") >= 0 {
+		t.Fatal("nothing reached the database, so it isn't restored", w.db)
+	}
+}
+
+func TestManualRollbackPutsBackThePreviousExtensions(t *testing.T) {
+	w := &world{db: "original"}
+	u := setup(t, w)
+	manifest := withExtensions(t, u)
+	if err := u.Start(context.Background(), dev(), nil); err != nil {
+		t.Fatal(err)
+	}
+	// Re-resolved by the new version, then updated by hand afterwards.
+	_ = os.WriteFile(manifest, []byte(`{"require":{"acme/widgets-api":"2.0.0"}}`), 0o644)
+	if err := u.RollbackDone(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := os.ReadFile(manifest); !strings.Contains(string(b), `"acme/widgets-api":"1.0.0"`) {
+		t.Fatalf("%s", b)
+	}
+}
+
+func TestAnInstallWithoutTheExtensionsFolderUpgradesAsBefore(t *testing.T) {
+	w := &world{db: "data"}
+	u := setup(t, w)
+	os.RemoveAll(u.Stack.ExtensionsDir())
+	if err := u.Start(context.Background(), dev(), nil); err != nil {
+		t.Fatal(err)
+	}
+	if indexOf(w.calls, "extensions:sync") >= 0 || status(t, u).Values[valExtensions] == yes {
+		t.Fatal(w.calls)
+	}
+}

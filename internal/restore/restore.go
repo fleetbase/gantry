@@ -88,7 +88,8 @@ func (r *Restorer) Run(ctx context.Context, id string) error {
 			if err := r.Stack.Up(ctx, version); err != nil {
 				return failure.Wrap(failure.StartFailed, "Fleetbase didn't start", err)
 			}
-			return nil
+			// The backup's extensions list is back in place: install exactly what it holds.
+			return r.Stack.SyncExtensions(ctx, version, true)
 		}},
 		{ID: "verify", Message: "Testing everything", Run: func(ctx context.Context) error { return r.Closed(ctx, version) }},
 		{ID: "reopen", Message: "Reopening", Run: func(context.Context) error { return r.Stack.Maintenance(false) }},

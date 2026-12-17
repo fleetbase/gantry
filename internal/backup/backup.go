@@ -1,4 +1,5 @@
-// Package backup makes and restores backups: every Fleetbase database, uploaded files and config.yml,
+// Package backup makes and restores backups: every Fleetbase database, uploaded files, config.yml and
+// the installed extensions' list (data/extensions/composer.json and composer.lock),
 // with a metadata file of versions, sizes and checksums. Secrets are left out, as I03 tells the
 // customer, and uploads go straight from the server to the customer's bucket.
 package backup
@@ -276,8 +277,9 @@ func (m *Manager) Run(ctx context.Context, version, reason string) (Meta, error)
 	return meta, nil
 }
 
-// packFiles tars uploaded files and config.yml. Symlinks are skipped, so restoring can't be aimed
-// outside the data folder.
+// packFiles tars uploaded files, config.yml and the installed extensions' list. Symlinks are skipped, so
+// restoring can't be aimed outside the data folder. The extensions themselves (vendor/) aren't kept: the
+// list and its lock install them again.
 func (m *Manager) packFiles(w io.Writer) error {
 	tw := tar.NewWriter(w)
 	home := m.Stack.Home
@@ -304,6 +306,14 @@ func (m *Manager) packFiles(w io.Writer) error {
 	if info, err := os.Stat(config.Path(home)); err == nil {
 		if err := add(config.Path(home), "config.yml", info); err != nil {
 			return err
+		}
+	}
+	for _, name := range extensionFiles {
+		path := filepath.Join(home, "data", "extensions", name)
+		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
+			if err := add(path, "extensions/"+name, info); err != nil {
+				return err
+			}
 		}
 	}
 	root := filepath.Join(home, "data", "storage")
@@ -561,7 +571,11 @@ func (m *Manager) importDB(ctx context.Context, version, db, path string) error 
 	return err
 }
 
-// RestoreFiles replaces uploaded files. config.yml isn't overwritten: it's returned for the caller,
+// extensionFiles are what a backup keeps of data/extensions.
+var extensionFiles = []string{"composer.json", "composer.lock"}
+
+// RestoreFiles replaces uploaded files and puts back the installed extensions' list, which the caller
+// then installs (stack.SyncExtensions). config.yml isn't overwritten: it's returned for the caller,
 // because a restore on a new server may rightly have a new address.
 func (m *Manager) RestoreFiles(dir string) error {
 	f, err := os.Open(filepath.Join(dir, "files.tar.zst"))
@@ -591,6 +605,12 @@ func (m *Manager) RestoreFiles(dir string) error {
 		}
 		if err != nil {
 			return failure.Wrap(failure.RestoreFailed, "the files archive is damaged", err)
+		}
+		if name, ok := strings.CutPrefix(h.Name, "extensions/"); ok {
+			if err := m.restoreExtensionFile(name, tr, h); err != nil {
+				return err
+			}
+			continue
 		}
 		rel, ok := strings.CutPrefix(h.Name, "storage/")
 		if !ok {
@@ -634,4 +654,24 @@ func (m *Manager) RestoreFiles(dir string) error {
 		return err
 	}
 	return os.RemoveAll(old)
+}
+
+// restoreExtensionFile writes one of extensionFiles into data/extensions. Any other name is ignored.
+func (m *Manager) restoreExtensionFile(name string, r io.Reader, h *tar.Header) error {
+	known := false
+	for _, f := range extensionFiles {
+		known = known || f == name
+	}
+	if !known || h.Typeflag != tar.TypeReg {
+		return nil
+	}
+	dir := filepath.Join(m.Stack.Home, "data", "extensions")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	b, err := io.ReadAll(r)
+	if err != nil {
+		return failure.Wrap(failure.RestoreFailed, "the files archive is damaged", err)
+	}
+	return sys.WriteFile(filepath.Join(dir, name), b, 0o644)
 }

@@ -57,7 +57,7 @@ type Images struct{ API, Console, ConsoleBuilder, Socket string }
 
 // EnsureLayout creates the server folder.
 func (s *Stack) EnsureLayout() error {
-	for _, d := range []string{"config", "run", "certs", "data/storage", "data/caddy", "data/mysql", "data/valkey", "backups", "state", "logs", "stack"} {
+	for _, d := range []string{"config", "run", "certs", "data/storage", "data/extensions", "data/caddy", "data/mysql", "data/valkey", "backups", "state", "logs", "stack"} {
 		if err := os.MkdirAll(filepath.Join(s.Home, d), 0o755); err != nil {
 			return err
 		}
