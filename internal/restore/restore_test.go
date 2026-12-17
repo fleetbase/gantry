@@ -2,6 +2,8 @@ package restore
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -108,5 +110,39 @@ func TestAFailedRestoreCanBeRunAgain(t *testing.T) {
 	}
 	if r.Stack.InMaintenance() {
 		t.Fatal("left closed")
+	}
+}
+
+type recording struct {
+	fake
+	calls []string
+}
+
+func (r *recording) Run(ctx context.Context, c sys.Cmd) (sys.Result, error) {
+	r.calls = append(r.calls, c.String())
+	return r.fake.Run(ctx, c)
+}
+
+func TestARestoreInstallsTheExtensionsItsListHolds(t *testing.T) {
+	r, meta := setup(t)
+	rec := &recording{}
+	r.Stack.Run = rec
+	if err := os.WriteFile(filepath.Join(r.Stack.ExtensionsDir(), "composer.json"), []byte(`{"require":{"acme/widgets-api":"1.0.0"}}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Run(context.Background(), meta.ID); err != nil {
+		t.Fatal(err)
+	}
+	up, sync := -1, -1
+	for i, c := range rec.calls {
+		if strings.Contains(c, " up -d") {
+			up = i
+		}
+		if strings.HasSuffix(c, "extensions:sync --no-interaction --force") {
+			sync = i
+		}
+	}
+	if up < 0 || sync < up {
+		t.Fatalf("up at %d, forced sync at %d: %v", up, sync, rec.calls)
 	}
 }

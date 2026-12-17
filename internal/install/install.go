@@ -506,5 +506,9 @@ func (in *Installer) restore(ctx context.Context, version string) error {
 	if err := m.RestoreDatabases(ctx, version, in.Opts.FromBackup, meta); err != nil {
 		return err
 	}
-	return m.RestoreFiles(in.Opts.FromBackup)
+	if err := m.RestoreFiles(in.Opts.FromBackup); err != nil {
+		return err
+	}
+	// The API is running: install the extensions the backup lists.
+	return in.Stack.SyncExtensions(ctx, version, true)
 }

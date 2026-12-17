@@ -209,3 +209,35 @@ func TestListIgnoresABackupNamedLikeAPath(t *testing.T) {
 		}
 	}
 }
+
+func TestTheInstalledExtensionsListIsBackedUpButNotTheirCode(t *testing.T) {
+	m := manager(t, &fakeDB{dumps: map[string]string{"fleetbase": "dump"}})
+	ext := filepath.Join(m.Stack.Home, "data", "extensions")
+	os.MkdirAll(filepath.Join(ext, "vendor", "acme"), 0o755)
+	os.WriteFile(filepath.Join(ext, "composer.json"), []byte(`{"require":{"acme/widgets":"^1.0"}}`), 0o644)
+	os.WriteFile(filepath.Join(ext, "composer.lock"), []byte(`{"packages":["acme/widgets"]}`), 0o644)
+	os.WriteFile(filepath.Join(ext, "vendor", "acme", "code.php"), []byte("<?php"), 0o644)
+
+	meta, err := m.Run(context.Background(), "v0.9.10", "manual")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A new server: nothing in data/extensions yet.
+	os.RemoveAll(ext)
+
+	dir, _, err := m.Fetch(context.Background(), meta.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.RestoreFiles(dir); err != nil {
+		t.Fatal(err)
+	}
+	for name, want := range map[string]string{"composer.json": `{"require":{"acme/widgets":"^1.0"}}`, "composer.lock": `{"packages":["acme/widgets"]}`} {
+		if b, err := os.ReadFile(filepath.Join(ext, name)); err != nil || string(b) != want {
+			t.Fatalf("%s: %v %q", name, err, b)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(ext, "vendor")); err == nil {
+		t.Fatal("vendor/ is installed again from the lock, not kept in backups")
+	}
+}

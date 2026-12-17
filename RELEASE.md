@@ -1,10 +1,15 @@
-> v1.3.0 ~ "Valhalla and VROOM routing by default, with a free hosted routing key for every install"
+> v1.4.0 ~ "Extensions installed on a server survive upgrades, backups and rollbacks"
 
 ## Changes
 
-- **No more public OSRM.** The engine no longer points Fleetbase at the public OSRM demo server. Fleetbase routes with Valhalla and optimizes with VROOM, and treats that server as not configured anyway.
-- **A free routing key for every install.** Right after the first account is created, the install registers for Fleetbase Hosted Routing (`php artisan routing:register`) with that account's email and the install's address, the same as ticking it during Fleetbase's own onboarding. If it can't register, the install still finishes, and the reason is in the install log; an admin can register later in Admin → Fleet-Ops → Routing.
-- **Your own routing servers.** `maps.service: own` with `maps.valhalla` and `maps.vroom` points Fleetbase at your own Valhalla and VROOM servers. Their keys, if any, are sealed as `valhalla_key` and `vroom_key`.
-- **The Google Maps key is passed whenever there is one**, whichever map is shown, since Google does address search and reverse geocoding.
+Fleetbase v0.9.10 keeps extensions installed from the console in `data/extensions` on the server. This engine looks after that folder.
 
-Configs from earlier versions keep working: `maps.mode: own` with a `maps.routing` address still sets OSRM.
+- **Upgrades re-check the installed extensions.** After the new version starts and before the database migrations, the engine runs `php artisan extensions:sync` in the API, then fetches the installed extensions' console files for the versions it resolved. Their migrations then run with core's.
+- **An extension that doesn't accept the new version stops the upgrade.** It fails with the new code `extensions_failed`, saying to update or uninstall that extension first, and the install goes back to the previous version. The database is untouched, because the check runs before the migrations.
+- **Going back restores the previous extensions.** The upgrade's backup step copies `data/extensions` and the extensions' console files aside. Both an automatic rollback and a later manual one put that copy back before starting the previous version.
+- **Backups keep the extensions list.** `data/extensions/composer.json` and `composer.lock` are in every backup. A restore, on the same server or a new one, puts them back and installs exactly those extensions (`extensions:sync --force`). `vendor/` isn't backed up: the lock installs it again.
+- New installs create `data/extensions`. An install whose stack has no extensions folder (Fleetbase before v0.9.10) upgrades, backs up and restores as before.
+
+## Upgrading
+
+- Nothing to do. Run `gantry self-update`, or let Gantry update the engine.

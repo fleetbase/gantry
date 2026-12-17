@@ -61,6 +61,7 @@ const (
 	valBackup      = "backup"
 	valRollingBack = "rolling_back"
 	valDevStack    = "dev_stack"
+	valExtensions  = "extensions_snapshot"
 	valSourceDir   = "source"
 	yes            = "true"
 )
@@ -308,6 +309,15 @@ func (u *Upgrader) run(ctx context.Context, j *journal.Journal, src Source, acks
 				return err
 			}
 			j.Values[valBackup] = meta.ID
+			// The installed extensions too: the new version re-resolves them against its core, and a
+			// rollback needs the ones the previous version ran with.
+			taken, err := u.Stack.SnapshotExtensions()
+			if err != nil {
+				return failure.Wrap(failure.BackupFailed, "couldn't copy the installed extensions aside", err)
+			}
+			if taken {
+				j.Values[valExtensions] = yes
+			}
 			return j.Save()
 		}},
 		{ID: StateSwap, Message: "Starting the new version", Run: func(ctx context.Context) error {
@@ -323,7 +333,14 @@ func (u *Upgrader) run(ctx context.Context, j *journal.Journal, src Source, acks
 			}
 			return nil
 		}},
-		{ID: StateMigrate, Message: "Updating the database", Run: func(ctx context.Context) error {
+		{ID: StateMigrate, Message: "Updating extensions and the database", Run: func(ctx context.Context) error {
+			// The installed extensions first, so their migrations run with core's. Neither touches the database.
+			if err := u.Stack.SyncExtensions(ctx, to, false); err != nil {
+				return err
+			}
+			if err := u.Stack.FetchExtensionEngines(ctx, to); err != nil {
+				return err
+			}
 			// Recorded first, so a crash during migrations still restores the database.
 			j.Values[valMigrating] = yes
 			if err := j.Save(); err != nil {
@@ -432,6 +449,11 @@ func (u *Upgrader) rollback(ctx context.Context, j *journal.Journal) error {
 			if j.Values[valSwapped] != yes {
 				return nil
 			}
+			if j.Values[valExtensions] == yes {
+				if err := u.Stack.RestoreExtensionsSnapshot(); err != nil {
+					return failure.Wrap(failure.RollbackFailed, "couldn't put the installed extensions back", err)
+				}
+			}
 			if err := u.Stack.SetCurrent(from); err != nil {
 				return err
 			}
@@ -529,6 +551,7 @@ func (u *Upgrader) RollbackDone(ctx context.Context) error {
 	j.Values[valBackup] = last.Values[valBackup]
 	j.Values[valSwapped] = yes
 	j.Values[valMigrating] = yes
+	j.Values[valExtensions] = last.Values[valExtensions]
 	if err := j.Save(); err != nil {
 		return err
 	}
