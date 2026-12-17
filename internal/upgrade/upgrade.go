@@ -333,7 +333,7 @@ func (u *Upgrader) run(ctx context.Context, j *journal.Journal, src Source, acks
 			}
 			return nil
 		}},
-		{ID: StateMigrate, Message: "Updating the database", Run: func(ctx context.Context) error {
+		{ID: StateMigrate, Message: "Updating extensions and the database", Run: func(ctx context.Context) error {
 			// The installed extensions first, so their migrations run with core's. Neither touches the database.
 			if err := u.Stack.SyncExtensions(ctx, to, false); err != nil {
 				return err
